@@ -14,6 +14,10 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.view.WindowManager;
 import android.os.Environment;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -62,6 +66,7 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
     private FrameLayout root;
     private WebView web;
+    private WebView printView;
     private TextToSpeech tts;
     private volatile boolean ttsReady;
     private volatile float speechRate = 1f;   // 设置里的「语速」
@@ -403,6 +408,48 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void speak(String text, String lang) { MainActivity.this.speak(text, lang, ""); }
+
+        /** 听写纸：在看不见的网页里排好版，交给系统打印（打印页面里可以选「另存为 PDF」） */
+        @JavascriptInterface
+        public void printHtml(String html, String base, String name) {
+            runOnUiThread(() -> {
+                WebView pv = new WebView(MainActivity.this);
+                pv.getSettings().setJavaScriptEnabled(false);
+                printView = pv;  // 留着引用，打印完之前别被回收
+                pv.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        view.postDelayed(() -> {
+                            try {
+                                PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                PrintDocumentAdapter ad = view.createPrintDocumentAdapter(name);
+                                pm.print(name, ad, new PrintAttributes.Builder()
+                                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build());
+                            } catch (Exception ignored) {
+                            }
+                        }, 400);
+                    }
+                });
+                pv.loadDataWithBaseURL(base, html, "text/html", "utf-8", null);
+            });
+        }
+
+        /** 闲置背词模式：屏幕常亮，并把这个窗口的亮度压低（level < 0 恢复跟随系统） */
+        @JavascriptInterface
+        public void ambient(boolean on, float level) {
+            runOnUiThread(() -> {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                if (on) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    lp.screenBrightness = level < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.01f, Math.min(1f, level));
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                }
+                getWindow().setAttributes(lp);
+            });
+        }
 
         /** 震动反馈：不同操作用不同的震感。用系统预设的震动效果，支持线性马达的手机上是清脆的“哒”一下 */
         @JavascriptInterface

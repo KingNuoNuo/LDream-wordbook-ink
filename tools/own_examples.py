@@ -64,13 +64,38 @@ def own(db: sqlite3.Connection, path: Path, lang: str) -> int:
     return n
 
 
+def replace(db: sqlite3.Connection, path: Path) -> int:
+    """原来的例句用的不是词典里的意思（rapture 的例句讲的是宗教里的“被提”，释义却是“狂喜”）：
+    tools/replace_examples_*.tsv 里列出的词，例句整组换成这里写的（词 \t 例句 \t 中文译文，同一个词可以有几行）"""
+    if not path.exists():
+        return 0
+    rows: dict[str, list[tuple[str, str]]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        p = line.split("\t")
+        if len(p) == 3:
+            rows.setdefault(p[0], []).append((p[1], p[2]))
+    sid = min(0, db.execute("SELECT MIN(sid) FROM sentences").fetchone()[0] or 0) - 1
+    for word, exs in rows.items():
+        db.execute("DELETE FROM examples WHERE word=?", (word,))
+        for en, zh in exs:
+            old = db.execute("SELECT sid FROM sentences WHERE en=?", (en,)).fetchone()
+            if old:  # 原句可以留用：译文换成人工改过的
+                db.execute("UPDATE sentences SET zh=?, mt=0 WHERE sid=?", (zh, old[0]))
+                s = old[0]
+            else:
+                db.execute("INSERT INTO sentences(sid, en, zh, mt) VALUES(?,?,?,0)", (sid, en, zh))
+                s, sid = sid, sid - 1
+            db.execute("INSERT INTO examples(word, sid) VALUES(?,?)", (word, s))
+    return len(rows)
+
+
 def main() -> None:
     data = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "shici" / "data"
     ja = sqlite3.connect(data / "dict_ja.db")
     print(f"日语：同音异写共用例句 {siblings_ja(ja)} 个词，自编例句 {own(ja, HERE / 'extra_examples_ja.tsv', 'ja')} 个词")
     ja.commit()
     en = sqlite3.connect(data / "dict_en.db")
-    print(f"英语：自编例句 {own(en, HERE / 'extra_examples_en.tsv', 'en')} 个词")
+    print(f"英语：自编例句 {own(en, HERE / 'extra_examples_en.tsv', 'en')} 个词，整组换掉例句 {replace(en, HERE / 'replace_examples_en.tsv')} 个词")
     en.commit()
     for db, name in ((ja, "dict_ja"), (en, "dict_en")):
         if name == "dict_ja":

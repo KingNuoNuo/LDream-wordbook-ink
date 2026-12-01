@@ -80,7 +80,8 @@ export async function mount(root, query) {
     }
     S.card = card; S.revealed = false; S.spell = null;
     if (!card) return showDone();
-    const useSpell = mode !== "recall" && !card.is_new;
+    // 拼写：拼写模式、自由拼写；普通复习里标了「看释义拼写」的词也拼，「两种轮流」的隔一次拼一次
+    const useSpell = !card.is_new && (mode !== "recall" || card.dir === 1 || (card.dir === 2 && card.reps % 2 === 1));
     const stage = useSpell ? buildSpell(card) : buildRecall(card);
     if (back) stage.classList.add("in-back");
     host.append(stage);
@@ -234,15 +235,21 @@ export async function mount(root, query) {
 
   // ---------------------------------------------------------------- 拼写
   function buildSpell(card) {
-    const input = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "· · · · ·", lang: card.lang, "aria-label": "输入单词" });
+    const input = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "next",
+      placeholder: "· · · · ·", lang: card.lang, "aria-label": "输入单词" });
+    // 对完答案后不能再改，但不设成只读：只读会让手机输入法收起来，下一个词又得点一下才弹出
+    input.addEventListener("beforeinput", (e) => { if (S.spell?.checked) e.preventDefault(); });
+    // 包一层表单：有的手机输入法按“下一项/回车”不发按键事件，只会提交表单
+    const form = h("form", { class: "slots rise", style: { "--i": 1 }, onsubmit: (e) => { e.preventDefault(); enter(); } }, input);
     const verdict = h("div", { class: "verdict" });
     const prompt = (card.definition || "").split("\n").slice(0, 3).join("　");
     const box = h("div", { class: "spell" },
       h("span", { class: "label rv-tag", text: mode === "practice" ? "PRACTICE · 练习" + (card.sources?.[0] ? ` · ${card.sources[0]}` : "") : tagText(card).replace(/^[A-Z]+/, "SPELL") }),
       h("p", { class: "prompt rise", text: prompt || "（这个词还没有释义）" }),
-      h("div", { class: "slots rise", style: { "--i": 1 } }, input),
+      form,
       verdict,
-      h("div", { class: "tools rise", style: { "--i": 2 } },
+      // 按下按钮时不让输入框失去焦点：手机输入法保持打开
+      h("div", { class: "tools rise", style: { "--i": 2 }, onmousedown: (e) => { if (e.target.closest("button")) e.preventDefault(); } },
         h("button", { class: "btn ghost sm", onclick: () => { speakCard(); input.focus(); } }, "听发音"),
         h("button", { class: "btn ghost sm", onclick: () => hint() }, "提示", h("kbd", { text: "TAB" })),
         h("button", { class: "btn ghost sm", onclick: () => check(true) }, "不会"),
@@ -268,7 +275,6 @@ export async function mount(root, query) {
     const answers = [card.term, card.lang === "ja" ? card.reading : null].filter(Boolean).map(norm);
     const ok = !giveUp && answers.includes(val);
     sp.checked = true;
-    sp.input.readOnly = true;
     const truth = h("span", { class: "truth", lang: card.lang });
     if (ok) truth.textContent = card.term;
     else [...card.term].forEach((ch, i) => truth.append(val[i] === ch.toLowerCase() ? ch : h("u", { text: ch })));
@@ -277,7 +283,7 @@ export async function mount(root, query) {
     fill(sp.verdict, 
       h("span", { class: "label rise", text: ok ? (sp.hinted ? "对了 · 用了提示" : "对了") : (giveUp ? "正确拼写" : "不对 · 正确拼写") }),
       h("span", { class: "rise", style: { "--i": 1 } }, truth, readingText(card) ? h("span", { class: "reading", style: { "margin-left": "14px" }, text: readingText(card) }) : null),
-      ok ? null : h("span", { class: "label rise", style: { "--i": 2 }, text: "按 ENTER 继续" }));
+      ok ? null : h("span", { class: "label rise enter-hint", style: { "--i": 2 }, text: "按 ENTER 继续" }));
     speakCard();
     sp.box.querySelectorAll(".tools .ghost").forEach((b) => (b.style.display = "none"));
     if (ok) { sp.box.querySelector(".tools").style.visibility = "hidden"; setTimeout(() => rate(sp.hinted ? 2 : 3), ms(950)); }
@@ -297,6 +303,9 @@ export async function mount(root, query) {
     } else if (n) {
       title = ["今天的词", br(), "背完了。"];
       sub = "到期的词明天会自己回来，不用惦记。";
+    } else if (S.counts && !S.counts.new && S.counts.unseen) {
+      title = ["今天的新词", br(), "学完了。"];
+      sub = "到期的词明天会自己回来。还想多学，可以再来一组新词。";
     } else {
       title = ["现在没有", br(), "要背的词。"];
       sub = "可以去词库加一本词书，或者做一组自由拼写练习。";
@@ -310,18 +319,103 @@ export async function mount(root, query) {
       n ? h("div", { class: "done-stats rise", style: { "--i": 3 } }, stat("本次", n, " 次"), stat("用时", mins, " 分"), stat("记住", Math.round((S.session.right / n) * 100), "%")) : h("div", { class: "done-gap", style: { height: "36px" } })),
       h("div", { class: "home-cta rise", style: { "--i": 4 } },
         h("a", { class: "btn", href: "#/home" }, "回到今日", h("span", { class: "arr", text: "→" })),
-        mode === "practice" ? (n ? h("button", { class: "btn ghost", onclick: () => restartPractice() }, "再练一组") : null)
-                            : h("a", { class: "btn ghost", href: "#/review?mode=practice" }, "自由拼写练习"))));
+        mode === "practice" ? [n ? h("button", { class: "btn ghost", onclick: () => restartPractice() }, "再练一组") : null,
+                               h("button", { class: "btn ghost", onclick: () => practiceSetup() }, "换个范围")]
+                            : [moreNew(), h("a", { class: "btn ghost", href: "#/review?mode=practice" }, "自由拼写练习")])));
     host.append(stage);
     S.stage = stage;
     if (n) setTimeout(() => sfx.play("done"), 260);
     if (mode !== "practice") refreshNav();
   }
 
-  async function restartPractice() {
+  // 今天的新词学完了、词库里还有没学的：可以再学一组（一组 = 设置里的每天新词数）
+  function moreNew() {
+    const c = S.counts;
+    if (!c || c.new > 0 || !c.unseen) return null;
+    const n = Math.min(c.unseen, +app.settings.new_per_day || 20);
+    return h("button", { class: "btn ghost more-new", onclick: async () => {
+      try {
+        const r = await api("extra_new", { n });
+        const nx = await api("next");
+        S.counts = nx.counts; S.canUndo = nx.can_undo; S.done = false;
+        S.session = { n: 0, right: 0, start: Date.now() };
+        updateTop();
+        await show(nx.card);
+        toast(`再学 ${n} 个新词，今天一共多学了 ${r.extra} 个`);
+      } catch (e) { fail(e); }
+    } }, `再学一组新词（${n} 个）`);
+  }
+
+  // ---------------------------------------------------------------- 自由拼写：先选范围
+  // 记住上次选的范围；从词库进来（选中的词 / 当前列表）时只选数量
+  const PKEY = "shici.practice";
+  const pref = (() => { try { return { scope: "learned", source: "", n: 20, ...JSON.parse(localStorage.getItem(PKEY) || "{}") }; } catch { return { scope: "learned", source: "", n: 20 }; } })();
+  const fromLib = query.lib && app.practiceReq ? app.practiceReq : null;
+  let req = null;   // 这一组练习用的条件，“再练一组”沿用
+  const SCOPES = [["learned", "学过的词", "随机抽"], ["today", "今天学的", "今天复习或新学的"], ["week", "最近 7 天", "这一周学过的"],
+                  ["weak", "容易错的", "忘过的、难记的优先"], ["spell", "要拼写的", "标了「看释义拼写」的词"], ["new", "还没学的", "先练练新词"], ["all", "全部", "学过的和没学的"]];
+
+  async function practiceSetup() {
+    S.done = true; S.busy = false; S.spell = null; S.card = null;
+    setBar(0);
+    const old = S.stage;
+    if (old) { old.classList.add("out"); setTimeout(() => old.remove(), 300); await wait(old ? 200 : 0); }
+    const counts = h("div", { class: "pk-scopes" });
+    const go = h("button", { class: "btn", onclick: () => { savePref(); restartPractice(true); } }, "开始练习", h("span", { class: "arr", text: "→" }));
+    const savePref = () => { try { localStorage.setItem(PKEY, JSON.stringify({ scope: pref.scope, source: pref.source, n: pref.n })); } catch { /* 存不了就算了 */ } };
+    const nSeg = h("div", { class: "seg" }, [[10, "10"], [20, "20"], [50, "50"], [0, "全部"]].map(([k, t]) =>
+      h("button", { "data-k": String(k), text: t, onclick: () => { pref.n = k; syncN(); } })));
+    const syncN = () => [...nSeg.children].forEach((b) => b.classList.toggle("on", b.dataset.k === String(pref.n)));
+    syncN();
+    let body;
+    if (fromLib) {
+      body = [h("div", { class: "pk-from" }, h("span", { class: "label", text: "范围" }), h("b", { text: fromLib.title }),
+        h("span", { class: "pk-n", text: `${fromLib.total.toLocaleString("en-US")} 个词` }))];
+    } else {
+      const sel = h("select", { class: "field pk-src", "aria-label": "词书", onchange: () => { pref.source = sel.value; loadCounts(); } },
+        h("option", { value: "", text: "全部词书和词表" }));
+      body = [h("div", { class: "pk-row" }, h("span", { class: "label", text: "词书" }), sel),
+        h("div", { class: "pk-row top" }, h("span", { class: "label", text: "范围" }), counts)];
+      const loadCounts = async () => {
+        let d;
+        try { d = await api("practice_options", { source: pref.source }); } catch (e) { return fail(e); }
+        if (sel.options.length === 1) {
+          for (const o of d.sources) sel.append(h("option", { value: o.id, text: `${o.title}（${o.count.toLocaleString("en-US")}）` }));
+          if (pref.source && !d.sources.some((o) => o.id === pref.source)) { pref.source = ""; return loadCounts(); }
+          sel.value = pref.source;
+        }
+        if (!d.counts[pref.scope]) pref.scope = SCOPES.find(([k]) => d.counts[k])?.[0] || "learned";
+        fill(counts, SCOPES.map(([k, name, tip]) => {
+          const b = h("button", {
+            class: "pk-scope" + (k === pref.scope ? " on" : ""), disabled: !d.counts[k], title: tip,
+            onclick: () => { pref.scope = k; [...counts.children].forEach((x) => x.classList.toggle("on", x === b)); go.disabled = false; },
+          }, h("b", { text: name }), h("span", { class: "num", text: d.counts[k].toLocaleString("en-US") }));
+          return b;
+        }));
+        go.disabled = !d.counts[pref.scope];
+      };
+      loadCounts();
+    }
+    const stage = h("div", { class: "rv-stage" }, h("div", { class: "done pk" }, h("div", { class: "done-text" },
+      h("span", { class: "label rise", html: "<b>01</b> / PRACTICE<span class=\"sep\">·</span>自由拼写" }),
+      h("h1", { class: "display rise", style: { "--i": 1 } }, "练哪些词？"),
+      h("p", { class: "home-sub rise", style: { "--i": 2 }, text: "自由练习不会改动复习安排，想练多少练多少。" }),
+      h("div", { class: "pk-form rise", style: { "--i": 3 } }, body,
+        h("div", { class: "pk-row" }, h("span", { class: "label", text: "数量" }), nSeg))),
+      h("div", { class: "home-cta rise", style: { "--i": 4 } }, go)));
+    host.append(stage);
+    S.stage = stage;
+    S.setupGo = go;
+  }
+
+  async function restartPractice(fresh = false) {
+    S.setupGo = null;
     S.session = { n: 0, right: 0, start: Date.now() };
     S.done = false;
-    S.practice = (await api("practice", { n: 20 })).cards;
+    if (fresh || !req) {
+      req = fromLib ? { ...fromLib.params, n: pref.n } : { scope: pref.scope, source: pref.source || null, n: pref.n };
+    }
+    S.practice = (await api("practice", req)).cards;
     S.practiceTotal = S.practice.length;
     updateTop();
     show(S.practice.shift() || null);
@@ -331,6 +425,7 @@ export async function mount(root, query) {
   app.keyHandler = (e, typing) => {
     const k = e.key.toLowerCase();
     if (k === "escape") { location.hash = "#/home"; return true; }
+    if (S.done && S.setupGo) { if (k === "enter" && !typing && !S.setupGo.disabled) { S.setupGo.click(); return true; } return false; }
     if (S.done) { if (k === "enter" && !typing) { location.hash = "#/home"; return true; } return false; }
     if (S.spell) {
       if (k === "enter") { enter(); return true; }
@@ -350,7 +445,7 @@ export async function mount(root, query) {
 
   // ---------------------------------------------------------------- 开始
   try {
-    if (mode === "practice") await restartPractice();
+    if (mode === "practice") await practiceSetup();
     else {
       const r = await api("next");
       S.counts = r.counts; S.canUndo = r.can_undo;

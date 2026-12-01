@@ -168,6 +168,47 @@ def apply_gpu(pref: str, store: QSettings) -> None:
         print("设置显卡偏好失败:", e, file=sys.stderr)
 
 
+class PdfMaker(QObject):
+    """听写纸：在看不见的网页里排版，再用网页引擎打印成 PDF（和浏览器“打印 → 存成 PDF”一样）。
+    接口在后台线程里被调用，这里转到界面线程去做，做完把 PDF 内容交回去。"""
+    request = Signal(str, object)
+
+    def __init__(self, profile, base: str):
+        super().__init__()
+        self.profile, self.base = profile, base
+        self.request.connect(self._make)
+
+    def make_blocking(self, html: str) -> bytes | None:
+        import threading
+        box = {"ev": threading.Event(), "data": None}
+        self.request.emit(html, box)
+        box["ev"].wait(60)
+        return box["data"]
+
+    @Slot(str, object)
+    def _make(self, html: str, box: dict) -> None:
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageLayout, QPageSize
+        from PySide6.QtWebEngineCore import QWebEnginePage
+
+        page = QWebEnginePage(self.profile, self)
+        box["page"] = page  # 留着引用，免得排版完成前被回收
+
+        def done(data) -> None:
+            box["data"] = bytes(data) if data else None
+            box["ev"].set()
+            page.deleteLater()
+
+        def loaded(ok: bool) -> None:
+            if not ok:
+                return done(None)
+            layout = QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF(0, 0, 0, 0))
+            QTimer.singleShot(300, lambda: page.printToPdf(done, layout))  # 等字体加载完
+
+        page.loadFinished.connect(loaded)
+        page.setHtml(html, QUrl(self.base))
+
+
 def restart_command() -> tuple[str, list[str], str]:
     """重新启动自己用的命令：(程序, 参数, 工作目录)"""
     if getattr(sys, "frozen", False):  # PyInstaller 打包的 exe
@@ -305,6 +346,8 @@ def run(core: Core, server: Server) -> int:
         req.accept()
 
     view.page().profile().downloadRequested.connect(on_download)
+    pdf = PdfMaker(view.page().profile(), server.url.split("#")[0])
+    core.pdf_maker = pdf.make_blocking
     def restart():
         store.setValue("geometry", win.saveGeometry())
         store.sync()

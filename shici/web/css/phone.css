@@ -198,7 +198,7 @@ kbd { display: none !important; }
 .library.selecting .lib-dock .bulkbar { transform: none; opacity: 1; pointer-events: auto; }
 /* 手机上多选栏只留：已选 N 个 · 完成 · 全选 · 优先学 · 搁置 · 删除，一排均分放下，不用左右滑 */
 .lib-dock .bulkbar { overflow: hidden; justify-content: center; gap: 2px; padding: 0 12px; }  /* 按钮靠拢，两边多留点空 */
-.lib-dock .bulkbar button[data-k="resume"], .lib-dock .bulkbar button[data-k="reset"] { display: none; }
+.lib-dock .bulkbar button[data-k="prioritize"] { display: none; }  /* 手机上一排放不下：「优先学」放进「更多…」 */
 .lib-dock .bulkbar button { flex: 0 1 auto; min-width: 0; padding: 0 7px; font-size: 13px; white-space: nowrap; }
 /* “已选 N 个”和右边按钮用同样的盒子：同高、同内边距、文字上下居中，这样文字中线在一条线上 */
 .lib-dock .bulkbar .cnt, .lib-dock .bulkbar button { display: inline-flex; align-items: center; height: 30px; line-height: 1; }
@@ -323,3 +323,44 @@ input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .select { min-width: 0; max-width: 100%; width: 100%; }
 .set-row.sub { padding-left: 14px; }
 .about-links .btn { flex: 1 1 auto; }
+
+/* ---------- 输入法弹出时（app.js 给 <html> 加 kb-open） ----------
+   窗口变矮了：底部标签栏先收起来，拼写页从上往下排紧，按钮贴在输入法上方，不用每次先收起输入法再点 */
+.kb-open .tabs { display: none; }
+.kb-open .view { bottom: 0; }
+.kb-open .rv-top { padding-top: 4px; }
+.kb-open .rv-stage:has(.spell) .rv-main { justify-content: flex-start; padding: 0 var(--pad) 10px; overflow-y: auto; }
+.kb-open .spell { flex: 1 0 auto; }
+.kb-open .spell .rv-tag { display: none; }
+.kb-open .spell .prompt { margin: 2px 0 0; font-size: 17px; line-height: 1.5; max-height: 3em; }
+.kb-open .spell .slots { margin-top: 10px; }
+.kb-open .spell input { font-size: 30px; padding-bottom: 4px; }
+.kb-open .spell .verdict { min-height: 0; margin-top: 8px; gap: 4px; }
+.kb-open .spell .verdict:empty { margin-top: 0; }
+.kb-open .spell .truth { font-size: 24px; }
+.kb-open .spell .tools { margin-top: auto; padding-top: 10px; }
+.spell .enter-hint { display: none; }  /* 手机没有 ENTER 键的说法，下面就是“继续”按钮 */
+/* “连续学习”标题行带着右边的“闲时看词”入口：占满整行，曲线从第二行开始 */
+.home-dark .inner > .slab-head { grid-column: 1 / -1; grid-row: 1; white-space: nowrap; }
+.home-dark .inner:has(> .slab-head) .home-curve { grid-row: 2 / 4; }
+.amb-bar { bottom: calc(46px + env(safe-area-inset-bottom, 0px)); }
+/* 自由拼写选范围：手机上两列 */
+.pk-form { margin: 18px 0 26px; gap: 14px; }
+.pk-row { grid-template-columns: 1fr; gap: 8px; }
+.pk-row.top > .label { padding-top: 0; }
+.pk-scopes { grid-template-columns: 1fr 1fr; }
+.pk-src { max-width: none; }
+.pk-from > .label { width: 100%; }
+/* 快速过词：按钮放到底部，拇指好按 */
+.rv-stage.qk { justify-content: space-between; gap: 18px; padding: 10px var(--pad) 18px; }
+.qk-card { margin-top: 6vh; }
+.qk-b { height: 58px; }
+.qk-b kbd, .qk-next kbd { display: none; }
+.kb-open .modal { max-height: calc(100% - 16px); }
+.lib-side .acts, .lib-dock .acts { display: flex; }
+.lib-dock .acts .btn { grid-column: auto; flex: 1 1 auto; }
+.lib-dock .acts [data-act] { display: none; }
+.lib-dock .acts .acts-more { display: inline-flex; }
+/* 完成页多了「再学一组新词」时：它单独占一整行 */
+.done .home-cta:has(.more-new) { flex-wrap: wrap; }
+.done .home-cta .more-new { order: -1; flex: 1 1 100%; }

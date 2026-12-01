@@ -52,6 +52,17 @@ export async function mount(root) {
   };
   const group = (i, label, ...rows) => h("div", { class: "set-group rise", style: { "--i": i } }, h("span", { class: "label", text: label }), rows);
   const act = (label, fn, cls = "ghost") => h("button", { class: `btn sm ${cls}`, onclick: fn }, label);
+  // 复习时点「机翻」隐藏掉的例句：显示条数，可以全部恢复
+  const hiddenRow = () => {
+    const btn = act("全部恢复", async () => {
+      try { await api("examples_unhide"); toast("隐藏的例句都恢复了"); paint(0); } catch (e) { fail(e); }
+    });
+    const desc = h("span", {});
+    const paint = (n) => { desc.textContent = `复习时点译文后面的「机翻」，可以隐藏翻得不好或用法不对的例句。${n ? `现在隐藏了 ${n} 条。` : "现在没有隐藏的例句。"}`; btn.disabled = !n; };
+    paint(0);
+    api("examples_hidden").then((r) => paint(r.count)).catch(() => {});
+    return row("隐藏的例句", desc, btn);
+  };
   const isDark = () => isDarkMode(s);
 
   // 音效相关的几行，关闭时变灰
@@ -182,7 +193,7 @@ export async function mount(root) {
     h("div", { class: "page-head" }, h("div", { class: "rise" }, h("span", { class: "label", html: "<b>04</b> / SETTINGS<span class=\"sep\">·</span>设置" }), h("h2", { class: "h2", text: "按自己的节奏来" }))),
     // 每组里同类控件放在一起：滑块 → 选项 → 开关 → 按钮
     group(1, "STUDY · 学习",
-      row("每天新词", "每天最多学多少个没见过的词。新词越多，之后每天要复习的也越多。", slider("new_per_day", 0, 100, 5, (v) => `${Math.round(v)} 个`)),
+      row("每天新词", "每天最多学多少个没见过的词（也是一组的数量：学完后可以在完成页再学一组）。新词越多，之后每天要复习的也越多。", slider("new_per_day", 0, 200, 5, (v) => `${Math.round(v)} 个`)),
       row("每天复习上限", "到期的词太多时，每天最多复习这么多，剩下的顺延。", slider("review_per_day", 50, 1000, 50, (v) => `${Math.round(v)} 个`)),
       row("期望保持率", "复习时希望还记得的概率。调高记得更牢，但复习更频繁；一般 85%~92% 比较省力。", slider("retention", 70, 97, 1, (v) => `${Math.round(v * 100)}%`, 100)),
       row("一天从几点开始", "熬夜到凌晨时，这个时间之前都算作前一天。", slider("day_start", 0, 8, 1, (v) => `${Math.round(v)}:00`)),
@@ -206,7 +217,8 @@ export async function mount(root) {
       row("词根记忆", "英语单词显示词根拆分和同根词，比如 transport = trans-（穿过）+ port（运送）。只收词源对得上的拆法，大约三成考试词汇有。在复习时的释义下面和词库的单词详情里显示。",
         flag("show_roots", "词根记忆")),
       row("近义词、反义词", "英语单词显示常用的近义词和反义词（来自维基词典和 WordNet），显示位置同上。", flag("show_related", "近义词、反义词")),
-      row("专业领域释义", "显示「[计] 专有权」「[医] …」这类计算机、医学、经济等专业用法。默认不显示。", flag("show_domain", "专业领域释义"))),
+      row("专业领域释义", "显示「[计] 专有权」「[医] …」这类计算机、医学、经济等专业用法。默认不显示。", flag("show_domain", "专业领域释义")),
+      hiddenRow()),
     group(3, "LOOK · 外观",
       row("主题", "简约白是柔和的白底、圆角卡片和无衬线字体；朱橙是纸白配朱红线条和斜切色块。两种都可以配暗色模式。", seg("palette", [["vermilion", "朱橙"], ["silver", "简约白"]])),
       row("动画", "觉得动画多或者电脑比较慢，可以减弱。", seg("motion", [["full", "完整"], ["reduced", "减弱"]])),

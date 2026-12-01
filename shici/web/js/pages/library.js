@@ -4,7 +4,8 @@ import { h, $, fill, icons, defBlock, exampleEl, toast, fail, openLayer, ask, fm
 import { app, refreshNav } from "../app.js";
 import { curveChart } from "../charts.js";
 
-const FILTERS = [["all", "全部"], ["new", "未学"], ["learning", "学习中"], ["young", "复习中"], ["mature", "已掌握"], ["suspended", "已搁置"]];
+const FILTERS = [["all", "全部"], ["new", "未学"], ["learning", "学习中"], ["young", "复习中"], ["mature", "已掌握"], ["suspended", "已搁置"], ["spell", "要拼写"]];
+const DIRS = [[0, "看单词想意思", "复习时看单词，回想意思（默认）"], [1, "看释义拼写", "复习时看中文释义，把单词拼出来"], [2, "两种轮流", "两种方式轮流考"]];
 const PAGE = 60;
 
 export async function mount(root) {
@@ -99,7 +100,8 @@ export async function mount(root) {
   const allBtn = h("button", { text: "全选", onclick: () => selectAll() });
   const bulkbar = h("div", { class: "bulkbar", "data-sfx": "bar" },
     h("span", { class: "cnt" }, "已选", cntEl, "个"), allBtn, h("span", { class: "sepv" }),
-    bulkBtn("prioritize", "优先学"), bulkBtn("suspend", "搁置"), bulkBtn("resume", "恢复"), bulkBtn("reset", "重新学"), bulkBtn("delete", "删除", "warn"),
+    bulkBtn("prioritize", "优先学"), bulkBtn("suspend", "搁置"), bulkBtn("lists", "加入词表"), bulkBtn("delete", "删除", "warn"),
+    bulkBtn("more", "更多…"),
     h("span", { class: "sepv" }), h("button", { text: "完成", onclick: () => setSelecting(false) }));
   let mainEl;
   function setSelecting(on) {
@@ -157,6 +159,41 @@ export async function mount(root) {
   async function bulk(action) {
     const n = S.sel.size, ids = [...S.sel];
     if (!n) return;
+    if (action === "more") {
+      const inList = S.source === "manual" || S.source?.startsWith("list:");
+      const k = await choose(`对选中的 ${n} 个词`, null, [
+        phone() ? ["prioritize", "优先学", "排到新词最前面"] : null,
+        ["dir", "考察方式…", "设成看释义拼写、两种轮流，或者改回看单词想意思"],
+        inList ? ["unlist", `移出「${titleEl.textContent}」`, "只是从这个词表里拿掉，词和学习记录都留着"] : null,
+        ["resume", "恢复", "搁置的词重新出现在复习里"],
+        ["reset", "重新学", "学习记录清零，当作新词"],
+        ["dictation", "听写纸", "排成 A4 听写纸"],
+        ["practice", "练拼写", "用这些词做自由拼写练习"],
+      ].filter(Boolean));
+      if (!k) return;
+      action = k;
+    }
+    if (action === "dictation") return dictationModal({ ids, total: n, title: titleEl.textContent });
+    if (action === "practice") return practiceFrom({ ids }, n, `选中的 ${n} 个词`);
+    if (action === "lists") return listPicker(`把选中的 ${n} 个词加入词表`, async (target) => {
+      const r = await api("list_members", { ids, op: "add", ...target });
+      toast(`已把 ${n} 个词加入「${r.title}」${r.count < n ? `（${n - r.count} 个本来就在里面）` : ""}`);
+      S.sel.clear(); await reload();
+    });
+    if (action === "unlist") {
+      try {
+        await api("list_members", { ids, op: "remove", id: S.source });
+        toast(`已从「${titleEl.textContent}」移出 ${n} 个词${S.source !== "manual" ? "，不在别的词书里的放进了「自己添加的词」" : ""}`);
+        S.sel.clear(); await reload();
+      } catch (e) { fail(e); }
+      return;
+    }
+    if (action === "dir") {
+      const d = await choose(`选中的 ${n} 个词怎么考？`, "设成「看释义拼写」的词，复习时会给出中文释义，要把单词拼出来，也按记忆曲线安排复习。", DIRS.map(([k, t, d2]) => [String(k), t, d2]));
+      if (d == null) return;
+      try { await api("items_dir", { ids, dir: +d }); toast(`已把 ${n} 个词设成「${DIRS[+d][1]}」`); S.sel.clear(); await reload(); } catch (e) { fail(e); }
+      return;
+    }
     const sure = { reset: ["重新学这 " + n + " 个词？", "它们的学习记录会清零，当作新词重新出现。", { ok: "重新学" }],
                    delete: ["删除这 " + n + " 个词？", "这些词和它们的学习记录会从词库里删掉，不能恢复。", { ok: "删除", danger: true }] }[action];
     if (sure && !(await ask(...sure))) return;
@@ -173,8 +210,23 @@ export async function mount(root) {
     h("aside", { class: "lib-side" },
       h("div", { class: "rise" }, h("span", { class: "label", html: "<b>02</b> / LIBRARY<span class=\"sep\">·</span>词库" })),
       h("div", { class: "acts rise", style: { "--i": 1 } },
-        h("button", { class: "btn sm", onclick: () => addWordModal(reload) }, "＋ 添加单词"),
-        h("button", { class: "btn ghost sm", onclick: () => importModal(reload) }, "导入词表")),
+        h("button", { class: "btn sm", onclick: () => addWordModal(reload, S.source === "manual" || S.source?.startsWith("list:") ? S.source : null) }, "＋ 添加单词"),
+        h("button", { class: "btn ghost sm", onclick: () => importModal(reload) }, "导入词表"),
+        // 手机上一排放不下：听写纸、练拼写、快速过词收进「更多…」
+        h("button", { class: "btn ghost sm acts-more", onclick: async () => {
+          const k = await choose(S.source ? `「${titleEl.textContent}」` : "全部单词", null, [
+            ["dict", "听写纸", "把当前列表里的词排成 A4 听写纸"], ["spell", "练拼写", "用当前列表里的词做自由拼写练习"],
+            ["check", "快速过词", "把还没学的词快速过一遍：认识的直接标掉，不认识的先学"]]);
+          if (k) root.querySelector(`.acts [data-act="${k}"]`)?.click();
+        } }, "更多…"),
+        h("button", { class: "btn ghost sm", onclick: () => dictationModal({ q: S.q, filter: filterParam(), source: S.q && S.scope === "all" ? null : S.source,
+          sort: S.sort, total: S.total, title: S.q ? `搜索：${S.q}` : titleEl.textContent }), "data-act": "dict" }, "听写纸"),
+        h("button", { class: "btn ghost sm", onclick: () => practiceFrom({ lib: true, q: S.q, filter: filterParam(), source: S.q && S.scope === "all" ? null : S.source },
+          S.total, S.q ? `搜索“${S.q}”` : titleEl.textContent), "data-act": "spell" }, "练拼写"),
+        h("button", { class: "btn ghost sm", "data-act": "check", title: "把还没学的词快速过一遍：认识的直接标掉，不认识的排到前面先学", onclick: () => {
+          app.quickReq = { source: S.source, title: S.source ? titleEl.textContent : "全部单词" };
+          location.hash = "#/check";
+        } }, "快速过词")),
       pickEl, booksEl),
     h("div", { class: "lib-main" },
       h("div", { class: "lib-head rise", style: { "--i": 1 } }, h("div", {}, countEl, titleEl), multiBtn),
@@ -205,9 +257,11 @@ export async function mount(root) {
       const el = h("div", { class: "book" + (S.source === src ? " sel" : ""), onclick: () => select(src, b.title) },
         h("div", { class: "t" }, h("span", { text: b.title, title: b.title }), isBook && b.subtitle !== b.title ? h("small", { text: b.subtitle }) : null),
         h("div", { class: "m", text: b.enabled === false ? `${b.count.toLocaleString("en-US")} 词` : `已学 ${b.learned} / ${b.in_plan.toLocaleString("en-US")}` }),
-        h("button", { class: "plan" + (b.enabled !== false && isBook ? " on" : ""), text: b.enabled !== false ? (isBook ? "计划中" : "移出") : "加入计划",
+        isBook ? h("button", { class: "plan" + (b.enabled !== false ? " on" : ""), text: b.enabled !== false ? "计划中" : "加入计划",
           title: b.enabled !== false ? "点击移出学习计划（学过的词会保留）" : "加入学习计划",
-          onclick: (e) => { e.stopPropagation(); toggle(b, src, isBook, e.target); } }),
+          onclick: (e) => { e.stopPropagation(); toggle(b, src, isBook, e.target); } })
+          : h("button", { class: "plan" + (b.paused ? "" : " on"), text: b.paused ? "已暂停" : "管理", title: "重命名、暂停、合并、复制、删除这个词表",
+            onclick: (e) => { e.stopPropagation(); manageList(b); } }),
         h("div", { class: "bar" }, h("i")));
       requestAnimationFrame(() => el.style.setProperty("--p", p));
       return el;
@@ -220,7 +274,14 @@ export async function mount(root) {
       : cur.enabled === false ? `${cur.count.toLocaleString("en-US")} 词 · 未加入计划` : `已学 ${cur.learned} / ${cur.in_plan.toLocaleString("en-US")}`;
     fill(booksEl, 
       h("div", { class: "book" + (S.source === null ? " sel" : ""), onclick: () => select(null, "全部单词") }, h("div", { class: "t", text: "全部单词" }), h("div", { class: "m", text: "词库里的所有词" })),
-      d.lists.length ? [h("h4", { class: "label", text: "我的词表" }), d.lists.map((b) => row(b, b.id, false))] : null,
+      h("h4", { class: "label lists-h" }, h("span", { text: "我的词表" }),
+        h("button", { class: "link new-list", text: "＋ 新建", title: "新建一个空词表，之后可以往里面加词", onclick: async (e) => {
+          e.stopPropagation();
+          const name = await promptName("新建词表", "", "给词表起个名字，比如「阅读里的生词」。之后添加单词时可以选放进这个词表，也可以在词库里多选一些词加进来。");
+          if (!name) return;
+          try { const r = await api("list_create", { name }); toast(`已新建「${r.title}」`); await loadBooks(); select(r.id, r.title); } catch (er) { fail(er); }
+        } })),
+      d.lists.map((b) => row(b, b.id, false)),
       h("h4", { class: "label", text: "英语词书" }), en.map((b) => row(b, "book:" + b.id, true)),
       h("h4", { class: "label", text: "日语词书 · JLPT" }), ja.map((b) => row(b, "book:" + b.id, true)));
     // 第一次进入词库时，侧栏的词书和右边的单词行一样依次浮现；之后刷新（加入/移出计划）不再重播
@@ -253,6 +314,53 @@ export async function mount(root) {
       }
       await reload();
     } catch (e) { fail(e); btn.disabled = false; }
+  }
+
+  // 我的词表：暂停 / 继续、重命名、复制、合并、删除
+  async function manageList(b) {
+    const d = await api("books");
+    const others = d.lists.filter((x) => x.id !== b.id);
+    const k = await choose(`「${b.title}」`, `${b.in_plan.toLocaleString("en-US")} 个词，已学 ${b.learned}${b.paused ? " · 已暂停" : ""}`, [
+      b.paused ? ["resume", "继续学习", "这个词表里的词重新出现在新词和复习里"] : ["pause", "暂停学习", "先不学这个词表：词和学习记录都留着，随时可以继续"],
+      ["rename", "重命名", null],
+      ["copy", "复制一份", "复制成一个新词表，之后两边可以分别增删"],
+      others.length ? ["merge", "合并到别的词表…", "把这里的词都放进另一个词表，然后删掉这个"] : null,
+      ["delete", "删除词表…", "可以选只删词表、词留着，或者连同没学过的词一起删"],
+    ].filter(Boolean));
+    try {
+      if (k === "pause" || k === "resume") {
+        await api("list_pause", { id: b.id, paused: k === "pause" });
+        toast(k === "pause" ? `「${b.title}」已暂停，想学的时候点「已暂停」→ 继续学习` : `「${b.title}」继续学习`);
+      } else if (k === "rename") {
+        const name = await promptName("重命名词表", b.id === "manual" ? "" : b.title, b.id === "manual" ? "「自己添加的词」改名后会变成一个普通词表；之后再添加的词还是先放进「自己添加的词」。" : null);
+        if (!name || name === b.title) return;
+        const r = await api("list_rename", { id: b.id, name });
+        toast(`已改名为「${r.title}」`);
+        if (S.source === b.id) { S.source = r.id; titleEl.textContent = r.title; }
+      } else if (k === "copy") {
+        const name = await promptName("复制词表", `${b.title}（副本）`);
+        if (!name) return;
+        const r = await api("list_copy", { id: b.id, name });
+        toast(`已复制成「${r.title}」，${r.count} 个词`);
+      } else if (k === "merge") {
+        const into = await choose(`把「${b.title}」合并到…`, "合并后这个词表会删掉，里面的词和学习记录都留着。", others.map((x) => [x.id, x.title, `${x.in_plan} 个词`]));
+        if (!into) return;
+        const r = await api("list_merge", { id: b.id, into });
+        toast(`已合并到「${r.title}」`);
+        if (S.source === b.id) { S.source = into; titleEl.textContent = r.title; }
+      } else if (k === "delete") {
+        const how = await choose(`删除「${b.title}」？`, "学过的词无论选哪种都会留着。", [
+          ["keep", "只删词表，词都留着", b.id === "manual" ? "词还在词库里（在「全部单词」里能看到）" : "词放进「自己添加的词」，以后还能学"],
+          ["delete", "连同没学过的词一起删", "没学过、也不在别的词书里的词会被删掉，不能恢复", true],
+        ]);
+        if (!how) return;
+        if (how === "delete" && !(await ask(`确定删除「${b.title}」和里面没学过的词？`, "删掉的词不能恢复。", { ok: "删除", danger: true }))) return;
+        const r = await api("list_delete", { id: b.id, words: how });
+        toast(how === "delete" ? `已删除「${b.title}」：删掉 ${r.removed} 个没学过的词${r.kept ? `，保留 ${r.kept} 个学过的` : ""}` : `已删除「${b.title}」，词都留着`);
+        if (S.source === b.id) { S.source = null; titleEl.textContent = "全部单词"; }
+      } else return;
+      await reload();
+    } catch (e) { fail(e); }
   }
 
   function select(src, title) {
@@ -338,6 +446,10 @@ export async function itemDrawer(id, onChange) {
         }) : h("p", { class: "mute small", text: "暂时没有例句。" }),
         h("div", { style: { "margin-top": "12px" } }, exEn, exZh,
           h("button", { class: "btn ghost sm", style: { "margin-top": "10px" }, onclick: () => exEn.value.trim() ? save({ examples: [...it.my_examples, { en: exEn.value, zh: exZh.value }] }, "例句已添加") : exEn.focus() }, "添加例句"))),
+      h("section", {}, h("span", { class: "label", text: "TEST · 考察方式" }),
+        h("div", { class: "seg dir-seg" }, DIRS.map(([k, t]) => h("button", { class: it.dir === k ? "on" : "", type: "button", text: t,
+          onclick: () => it.dir !== k && save({ dir: k }, k ? `复习「${it.term}」时会${k === 1 ? "看释义拼写" : "两种方式轮流考"}` : "改回看单词想意思") }))),
+        h("p", { class: "mute small", style: { "margin-top": "8px" }, text: "「看释义拼写」：复习时给出中文释义，要把单词拼出来，同样按记忆曲线安排。适合要会写的词。" })),
       h("section", {}, h("span", { class: "label", text: "MEMO · 助记" }), note),
       h("section", {}, h("span", { class: "label", text: "CUSTOM · 自定义释义" }), def,
         h("button", { class: "btn sm", style: { "margin-top": "12px" }, onclick: () => save({ note: note.value, definition: def.value }, "已保存") }, "保存助记和释义")));
@@ -351,9 +463,74 @@ export async function itemDrawer(id, onChange) {
   render();
 }
 
+// ------------------------------------------------------------------ 小对话框：几个选项选一个 / 输入名字 / 选词表
+// options: [key, 标题, 说明?, 危险?]；返回选中的 key，关掉返回 null
+export function choose(title, text, options) {
+  return new Promise((resolve) => {
+    let answer = null;
+    openLayer("modal", (close) => [
+      h("div", { class: "modal-head" }, h("div", {}, h("h3", { class: "h3", style: { "font-size": "22px" }, text: title }), text ? h("p", { class: "mute small", style: { "margin-top": "8px" }, text }) : null),
+        h("button", { class: "icon-btn", "aria-label": "关闭", html: icons.close, onclick: close })),
+      h("div", { class: "modal-body choose" }, options.map(([k, t, d, danger]) => h("button", { class: "choice" + (danger ? " danger" : ""), type: "button",
+        onclick: () => { answer = k; close(); } }, h("b", { text: t }), d ? h("span", { text: d }) : null))),
+    ], { width: "460px", onClose: () => resolve(answer) });
+  });
+}
+
+export function promptName(title, value = "", tip = null) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const input = h("input", { class: "field", value, maxlength: 40, placeholder: "词表名称", autocomplete: "off" });
+    openLayer("modal", (close) => {
+      const ok = () => { const v = input.value.trim(); if (!v) return input.focus(); answer = v; close(); };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ok(); } });
+      setTimeout(() => { input.focus(); input.select(); }, 60);
+      return [
+        h("div", { class: "modal-head" }, h("h3", { class: "h3", style: { "font-size": "22px" }, text: title })),
+        h("div", { class: "modal-body" }, tip ? h("p", { class: "mute small", style: { "margin-bottom": "12px" }, text: tip }) : null, input),
+        h("div", { class: "modal-foot" }, h("button", { class: "btn ghost sm", type: "button", onclick: close }, "取消"), h("button", { class: "btn sm", type: "button", onclick: ok }, "确定")),
+      ];
+    }, { width: "440px", onClose: () => resolve(answer) });
+  });
+}
+
+// 选一个自己的词表（或者新建一个）；onPick({id} 或 {new_name})
+async function listPicker(title, onPick) {
+  let d;
+  try { d = await api("books"); } catch (e) { return fail(e); }
+  const k = await choose(title, null, [...d.lists.map((x) => [x.id, x.title, `${x.in_plan.toLocaleString("en-US")} 个词`]), ["__new", "＋ 新建一个词表", null]]);
+  if (!k) return;
+  let target = { id: k };
+  if (k === "__new") {
+    const name = await promptName("新建词表");
+    if (!name) return;
+    target = { new_name: name };
+  }
+  try { await onPick(target); } catch (e) { fail(e); }
+}
+
 // ------------------------------------------------------------------ 添加单词
-function addWordModal(onDone) {
+function addWordModal(onDone, listId = null) {
   let lang = "auto", added = 0;
+  // 放进哪个词表：默认「自己添加的词」；在词库里正看着某个自己的词表时，默认放进那个词表
+  const listSel = h("select", { class: "field", "aria-label": "放进哪个词表" }, h("option", { value: "manual", text: "自己添加的词" }));
+  api("books").then((d) => {
+    for (const x of d.lists) if (x.id !== "manual") listSel.append(h("option", { value: x.id, text: x.title }));
+    listSel.append(h("option", { value: "__new", text: "＋ 新建词表…" }));
+    if (listId) listSel.value = listId;
+  }).catch(() => {});
+  let lastList = listSel.value;
+  listSel.addEventListener("change", async () => {
+    if (listSel.value !== "__new") { lastList = listSel.value; return; }
+    const name = await promptName("新建词表");
+    if (!name) { listSel.value = lastList; return; }
+    try {
+      const r = await api("list_create", { name });
+      listSel.insertBefore(h("option", { value: r.id, text: r.title }), listSel.lastChild);
+      listSel.value = lastList = r.id;
+      added++;  // 关掉时刷新词库左栏
+    } catch (e) { fail(e); listSel.value = lastList; }
+  });
   const term = h("input", { class: "big-input", placeholder: "输入单词", autofocus: true, autocomplete: "off", spellcheck: "false" });
   const reading = h("input", { class: "field", placeholder: "音标或假名（可不填）" });
   const def = h("textarea", { class: "field", rows: 3, placeholder: "释义。词典里有的词会自动填上，可以改。" });
@@ -371,21 +548,35 @@ function addWordModal(onDone) {
       if (def.value === auto.def) { def.value = auto.def = e?.translation || ""; }
       if (reading.value === auto.reading) { reading.value = auto.reading = e?.phonetic || ""; }
       status.textContent = r.exists ? "已经在词库里了" : e ? "词典里有这个词" : (r.entry ? `词典里有它的原形 ${r.entry.word}` : "词典里没有，请自己填释义");
-      fill(sugg, ...r.suggest.filter((s) => s.word.toLowerCase() !== t.toLowerCase()).map((s) => h("button", { class: "chip", text: s.word, onclick: () => { term.value = s.word; lookup(); term.focus(); } })));
+      // type="button"：不然在输入框里按回车时，浏览器会把第一个候选词当成“提交按钮”点下去（attend 被换成 attendance）
+      fill(sugg, ...r.suggest.filter((s) => s.word.toLowerCase() !== t.toLowerCase()).map((s) => h("button", { class: "chip", type: "button", text: s.word, onclick: () => { term.value = s.word; lookup(); term.focus(); } })));
     } catch (e) { fail(e); }
   }, 180);
   term.addEventListener("input", lookup);
   const submit = async () => {
     try {
-      const r = await api("add_word", { term: term.value, lang, reading: reading.value, definition: def.value, note: note.value });
-      toast(r.added ? `已添加「${r.term}」` : `「${r.term}」已在词库里，已提到前面优先学`);
+      const given = def.value;
+      const r = await api("add_word", { term: term.value, lang, reading: reading.value, definition: given, note: note.value, list: listSel.value === "__new" ? "manual" : listSel.value });
       added++;
+      if (r.conflict) {
+        // 词库里已经有这个词，填的释义又和原来的不一样：问一下用哪个
+        const c = r.conflict;
+        const k = await choose(`「${r.term}」已经在词库里了`, "这次填的释义和它现在的释义不一样，要用哪个？", [
+          ["old", "保留原来的", c.current.split("\n").slice(0, 2).join("；").slice(0, 60)],
+          ["new", "换成这次填的", c.given.split("\n").slice(0, 2).join("；").slice(0, 60)],
+          ["both", "两个合在一起", "原来的释义后面接上这次填的"],
+        ]);
+        if (k === "new" || k === "both") {
+          await api("item_update", { id: c.id, definition: k === "new" ? c.given : `${c.current.trim()}\n${c.given.trim()}` });
+          toast(k === "new" ? `已把「${r.term}」的释义换成新的` : `已把新释义合并进「${r.term}」`);
+        } else toast(`「${r.term}」已在词库里，释义没改，已提到前面优先学`);
+      } else toast(r.added ? `已添加「${r.term}」${r.list !== "自己添加的词" ? `到「${r.list}」` : ""}` : `「${r.term}」已在词库里${r.list !== "自己添加的词" ? `，已加入「${r.list}」` : ""}，已提到前面优先学`);
       term.value = def.value = reading.value = note.value = ""; auto = { def: "", reading: "" };
       fill(sugg, ); status.textContent = ""; term.focus();
     } catch (e) { fail(e); }
   };
   const seg = h("div", { class: "seg" }, [["auto", "自动"], ["en", "英语"], ["ja", "日语"]].map(([k, t]) =>
-    h("button", { class: k === "auto" ? "on" : "", text: t, onclick: (e) => { lang = k; [...seg.children].forEach((b) => b.classList.toggle("on", b === e.target)); lookup(); } })));
+    h("button", { class: k === "auto" ? "on" : "", type: "button", text: t, onclick: (e) => { lang = k; [...seg.children].forEach((b) => b.classList.toggle("on", b === e.target)); lookup(); } })));
   openLayer("modal", (close) => {
     const form = h("form", { onsubmit: (e) => { e.preventDefault(); submit(); } },
       h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: "ADD · 添加单词" }), h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "加一个生词" })),
@@ -395,11 +586,87 @@ function addWordModal(onDone) {
         h("div", { class: "form-row" }, h("span", { class: "label", text: "语言" }), seg),
         h("div", { class: "form-row" }, h("span", { class: "label", text: "读音" }), reading),
         h("div", { class: "form-row" }, h("span", { class: "label", text: "释义" }), def),
-        h("div", { class: "form-row" }, h("span", { class: "label", text: "助记" }), note)),
+        h("div", { class: "form-row" }, h("span", { class: "label", text: "助记" }), note),
+        h("div", { class: "form-row" }, h("span", { class: "label", text: "放进" }), listSel)),
       h("div", { class: "modal-foot" }, status, h("button", { class: "btn ghost sm", type: "button", onclick: close }, "完成"), h("button", { class: "btn sm", type: "submit" }, "添加", h("kbd", { text: "ENTER" }))));
     def.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
     return form;
   }, { onClose: () => added && onDone() });
+}
+
+// ------------------------------------------------------------------ 练拼写：把词库当前列表 / 选中的词交给自由拼写
+function practiceFrom(params, total, title) {
+  if (!total) return toast("现在的列表里没有词，换个词书或筛选条件再试");
+  app.practiceReq = { params, total, title };
+  location.hash = "#/review?mode=practice&lib=1";
+}
+
+// ------------------------------------------------------------------ 听写纸
+// 把词库当前列出的词（或多选选中的词）排成 A4 听写纸：电脑版直接存成 PDF，安卓版交给系统打印（可以选“另存为 PDF”）
+function dictationModal(ctx) {
+  if (!ctx.total) return toast("现在的列表里没有词，换个词书或筛选条件再试");
+  const opt = { mode: "zh", count: Math.min(40, ctx.total) || 40, shuffle: true, answers: true };
+  const seg = (key, opts) => {
+    const el = h("div", { class: "seg" }, opts.map(([k, t]) => h("button", { "data-k": String(k), text: t, onclick: () => { opt[key] = k; sync(); } })));
+    const sync = () => [...el.children].forEach((b) => b.classList.toggle("on", b.dataset.k === String(opt[key])));
+    sync();
+    return el;
+  };
+  const tog = (key, label) => {
+    const el = h("button", { class: "toggle", role: "switch", "aria-label": label, "aria-checked": String(opt[key]),
+      onclick: () => { opt[key] = !opt[key]; el.setAttribute("aria-checked", String(opt[key])); } });
+    return el;
+  };
+  const counts = [20, 40, 60, 100].filter((n) => n < ctx.total).map((n) => [n, String(n)]).concat([[0, ctx.total > 2000 ? "2000" : `全部 ${ctx.total}`]]);
+  if (!counts.some(([n]) => n === opt.count)) opt.count = counts[0][0];
+  const name = h("input", { class: "field", value: ctx.title || "单词听写", maxlength: 40, "aria-label": "标题" });
+  const row = (t, d, ctl) => h("div", { class: "set-row dict-row" }, h("div", { class: "txt" }, h("b", { text: t }), d ? h("span", { text: d }) : null), h("div", { class: "ctl" }, ctl));
+  openLayer("modal", (close) => {
+    const go = h("button", { class: "btn sm", onclick: async () => {
+      go.disabled = true;
+      try { await makeDictation({ ...(ctx.ids ? { ids: ctx.ids } : { q: ctx.q, filter: ctx.filter, source: ctx.source, sort: ctx.sort }),
+        mode: opt.mode, count: opt.count, shuffle: opt.shuffle, answers: opt.answers, title: name.value.trim() }); close(); }
+      catch (e) { fail(e); } finally { go.disabled = false; }
+    } }, app.info.android ? "打印 / 存成 PDF" : "生成 PDF");
+    return [
+      h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: "DICTATION · 听写纸" }),
+        h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "打印听写纸" })),
+        h("button", { class: "icon-btn", "aria-label": "关闭", html: icons.close, onclick: close })),
+      h("div", { class: "modal-body dict-body" },
+        h("p", { class: "note", text: `从${ctx.ids ? "选中的" : "当前列表里的"} ${ctx.total.toLocaleString("en-US")} 个词里出题，排成 A4 纸，一页 40 题，最后附答案。` }),
+        row("标题", null, name),
+        row("题型", null, seg("mode", [["zh", "看释义写单词"], ["word", "看单词写释义"]])),
+        row("题数", ctx.total > 2000 ? "最多 2000 个" : null, seg("count", counts)),
+        row("打乱顺序", null, tog("shuffle", "打乱顺序")),
+        row("附答案页", null, tog("answers", "附答案页"))),
+      h("div", { class: "modal-foot" }, h("button", { class: "btn ghost sm", onclick: close }, "取消"), go),
+    ];
+  }, { width: "600px" });
+}
+
+async function makeDictation(p) {
+  if (window.ShiciAndroid?.printHtml) {
+    const r = await api("dictation", p);
+    window.ShiciAndroid.printHtml(r.html, location.origin + "/", r.filename.replace(/\.pdf$/, ""));
+    return toast("在打印页面里选「另存为 PDF」就能存到手机，也可以直接连打印机", 5000);
+  }
+  if (app.info.pdf) {
+    const r = await api("dictation_pdf", p);
+    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    const a = h("a", { href: url, download: r.filename, style: { display: "none" } });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
+    return toast(`听写纸已生成（${r.count} 题），选一个地方保存就行`, 4500);
+  }
+  // 浏览器里：新开一页直接打印
+  const r = await api("dictation", p);
+  const w = window.open("", "_blank");
+  if (!w) return toast("浏览器拦截了新窗口，请允许弹出窗口后再试");
+  w.document.write(r.html.replace("<head>", `<head><base href="${location.origin}/">`));
+  w.document.close();
+  setTimeout(() => w.print(), 600);
 }
 
 // ------------------------------------------------------------------ 导入词表
