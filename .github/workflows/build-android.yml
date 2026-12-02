@@ -1,13 +1,12 @@
 name: 构建安卓版（R8 · 仅英语 · 32/64 位）
 
 on:
+  # push 的 branches/tags 与 paths-ignore 不能同时用（GitHub 会直接判 workflow 无效），
+  # 所以这里不设路径过滤：main 上的每次 push 与 v* tag 都会构建。
   push:
     branches: [main]
     tags:
       - 'v*'
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
   workflow_dispatch:
     inputs:
       release:
