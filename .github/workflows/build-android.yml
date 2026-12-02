@@ -1,0 +1,139 @@
+name: 构建安卓版（R8 · 仅英语 · 32/64 位）
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '同时发布 GitHub Release（默认只上传构建产物）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 安装 Python 3.11（Chaquopy 构建用）
+        id: setup-py
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 配置 Android SDK 路径
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "sdk.dir=$sdk" > android/local.properties
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: 准备签名密钥（可选）
+        # 没配 secrets 时不生成 keystore.properties，Gradle 会自动产出 unsigned 包，
+        # workflow 不会因此失败；配置后即可产出可直接安装的签名包。
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > android/ldream-release.jks
+            cat > android/keystore.properties <<EOF
+storeFile=ldream-release.jks
+storePassword=$KS_PASS
+keyAlias=$KS_ALIAS
+keyPassword=$KS_KEY_PASS
+EOF
+            echo "签名密钥已配置"
+          else
+            echo "未配置签名密钥，将产出 unsigned APK"
+          fi
+
+      - name: 重建 legacy.js（老 WebView 降级包）
+        working-directory: android
+        run: |
+          cd ../tools && npm install --no-audit --no-fund
+          node build-legacy.mjs
+
+      - name: 构建 R8 release（仅英语，armv7 + arm64）
+        working-directory: android
+        env:
+          CHAQUOPY_BUILD_PYTHON: ${{ steps.setup-py.outputs.python-path }}
+        run: |
+          chmod +x gradlew
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          # 分两次调用：copyDictAssets 每次会清空并重建 assets/databases，
+          # 同一次 Gradle 调用里两个 flavor 的 mergeAssets 会互相踩。
+          # 每次 clean 前先把上一条产物挪到 out/，避免被 clean 删掉。
+          for abi in armv7 arm64; do
+            ./gradlew clean "assemble${abi^}Release" -Pslim --no-daemon --console=plain
+            find "app/build/outputs/apk/$abi/release" -name "*release*.apk" \
+              -exec cp {} "$GITHUB_WORKSPACE/out/$abi.apk" \;
+          done
+          ls -lh "$GITHUB_WORKSPACE/out"
+
+      - name: 整理产物
+        id: artifacts
+        run: |
+          mkdir -p dist
+          ver=$(grep -oP '__version__ = "\K[^"]+' shici/__init__.py)
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          for abi in armv7 arm64; do
+            src="out/$abi.apk"
+            [ -f "$src" ] || { echo "缺少 $abi 产物"; exit 1; }
+            signed="unsigned"
+            if [ -f android/keystore.properties ]; then signed="signed"; fi
+            cp "$src" "dist/LDream-wordbook-v${ver}-${abi}-en-only-${signed}.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: LDream-wordbook-android-en
+          path: dist/*
+          retention-days: 30
+
+      - name: 发布 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="v${{ steps.artifacts.outputs.version }}-build$(date +%Y%m%d%H%M)"
+          fi
+          notes="自动构建：R8 压缩、仅英语词书与语音包（-Pslim）。
+          - armv7：32 位老墨水屏设备（Android 8 / armeabi-v7a）
+          - arm64：主流 64 位设备（arm64-v8a）
+          版本号 v${{ steps.artifacts.outputs.version }}，详见 SHA256SUMS.txt。"
+          gh release create "$tag" dist/*.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "小梦的词书 $tag" --notes "$notes" \
+            || gh release upload "$tag" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
