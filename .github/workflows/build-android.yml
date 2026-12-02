@@ -1,8 +1,6 @@
 name: 构建安卓版（R8 · 仅英语 · 32/64 位）
 
 on:
-  # push 的 branches/tags 与 paths-ignore 不能同时用（GitHub 会直接判 workflow 无效），
-  # 所以这里不设路径过滤：main 上的每次 push 与 v* tag 都会构建。
   push:
     branches: [main]
     tags:
@@ -17,6 +15,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,16 +26,12 @@ jobs:
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          lfs: false
 
       - name: 安装 JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: 安装 Python 3.11（Chaquopy 构建用）
         id: setup-py
@@ -41,16 +39,24 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: 安装 Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: 配置 Android SDK 路径
+      # 不用 android-actions/setup-android：它在 runner 上被强制跑在 Node 24，
+      # 且会尝试安装已废弃的 tools 包导致失败。GitHub ubuntu 镜像自带 SDK，
+      # 这里只用命令行工具补齐本工程需要的包（compileSdk 35 / AGP 8.13）。
+      - name: 安装 Android SDK 组件
         run: |
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
-          echo "sdk.dir=$sdk" > android/local.properties
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: 配置 Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: 准备签名密钥（可选）
         # 没配 secrets 时不生成 keystore.properties，Gradle 会自动产出 unsigned 包，
@@ -71,9 +77,8 @@ jobs:
           fi
 
       - name: 重建 legacy.js（老 WebView 降级包）
-        working-directory: android
         run: |
-          cd ../tools && npm install --no-audit --no-fund
+          cd tools && npm install --no-audit --no-fund
           node build-legacy.mjs
 
       - name: 构建 R8 release（仅英语，armv7 + arm64）
@@ -87,7 +92,7 @@ jobs:
           # 同一次 Gradle 调用里两个 flavor 的 mergeAssets 会互相踩。
           # 每次 clean 前先把上一条产物挪到 out/，避免被 clean 删掉。
           for abi in armv7 arm64; do
-            ./gradlew clean "assemble${abi^}Release" -Pslim --no-daemon --console=plain
+            ./gradlew clean "assemble${abi^}Release" -Pslim --no-daemon --stacktrace --console=plain
             find "app/build/outputs/apk/$abi/release" -name "*release*.apk" \
               -exec cp {} "$GITHUB_WORKSPACE/out/$abi.apk" \;
           done
@@ -96,15 +101,15 @@ jobs:
       - name: 整理产物
         id: artifacts
         run: |
+          set -euo pipefail
           mkdir -p dist
           ver=$(grep -oP '__version__ = "\K[^"]+' shici/__init__.py)
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          signed="unsigned"
+          [ -f android/keystore.properties ] && signed="signed"
           for abi in armv7 arm64; do
-            src="out/$abi.apk"
-            [ -f "$src" ] || { echo "缺少 $abi 产物"; exit 1; }
-            signed="unsigned"
-            if [ -f android/keystore.properties ]; then signed="signed"; fi
-            cp "$src" "dist/LDream-wordbook-v${ver}-${abi}-en-only-${signed}.apk"
+            [ -f "out/$abi.apk" ] || { echo "缺少 $abi 产物"; exit 1; }
+            cp "out/$abi.apk" "dist/LDream-wordbook-v${ver}-${abi}-en-only-${signed}.apk"
           done
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist
@@ -114,21 +119,21 @@ jobs:
         with:
           name: LDream-wordbook-android-en
           path: dist/*
+          if-no-files-found: error
           retention-days: 30
 
       - name: 发布 GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            tag="v${{ steps.artifacts.outputs.version }}-build$(date +%Y%m%d%H%M)"
-          fi
-          notes="自动构建：R8 压缩、仅英语词书与语音包（-Pslim）。
-          - armv7：32 位老墨水屏设备（Android 8 / armeabi-v7a）
-          - arm64：主流 64 位设备（arm64-v8a）
-          版本号 v${{ steps.artifacts.outputs.version }}，详见 SHA256SUMS.txt。"
-          gh release create "$tag" dist/*.apk dist/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --title "小梦的词书 $tag" --notes "$notes" \
-            || gh release upload "$tag" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && format('v{0}-build{1}', steps.artifacts.outputs.version, github.run_number) || github.ref_name }}
+          name: 小梦的词书 ${{ github.ref_name }}
+          body: |
+            自动构建：R8 压缩、仅英语词书与语音包（-Pslim）、签名状态见文件名。
+            - armv7：32 位老墨水屏设备（Android 8 / armeabi-v7a）
+            - arm64：主流 64 位设备（arm64-v8a）
+            校验值见 SHA256SUMS.txt。
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
