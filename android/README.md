@@ -44,6 +44,26 @@ export CHAQUOPY_BUILD_PYTHON=/usr/bin/python3.11
 Gradle 不用另装，仓库里带了 wrapper（8.14.3，AGP 8.13.2 要求 8.13 以上）。
 也可以直接用 Android Studio 打开 `android` 文件夹。
 
+## GitHub Actions 自动构建
+
+`.github/workflows/build-android.yml` 会在 **push 到 main** 或 **打 `v*` tag** 时自动构建：
+R8 压缩的正式版（`-Pslim` 仅英语），一次出 **armv7（32 位）+ arm64（64 位）** 两个包。
+推 tag 时还会自动创建 GitHub Release 并附上 APK 与 `SHA256SUMS.txt`；也可以在 Actions 页面手动
+`Run workflow`（勾选 release 即同时发布）。
+
+产物命名：`LDream-wordbook-v<版本>-<abi>-en-only-<签名状态>.apk`。
+要让 CI 产出可直接安装的签名包，在仓库 Settings → Secrets 里配置 4 个变量（不配也能构建，只是 unsigned）：
+
+| Secret | 值 |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | `ldream-release.jks` 的 base64（`base64 -w0 ldream-release.jks`） |
+| `RELEASE_KEYSTORE_PASSWORD` | keystore 密码 |
+| `RELEASE_KEY_ALIAS` | 密钥别名 |
+| `RELEASE_KEY_PASSWORD` | 密钥密码 |
+
+CI 用的是 runner 预装的 Android SDK（`sdkmanager` 补 `platforms;android-35` / `build-tools;35.0.0`），
+不走 `android-actions/setup-android`——它会去装已废弃的 `tools` 包，在 Node 24 的 runner 上必失败。
+
 第一次构建要联网：AGP、Chaquopy 以及 `fsrs`、`openpyxl` 都是那时下载的，之后就都走本地缓存。
 
 **打包前先删掉旧 APK。** 反复增量打包时 AGP 偶尔会把新的 `app.imy` 追加到旧 APK 尾部，包体凭空多出 70~80MB：
