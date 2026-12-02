@@ -1,6 +1,6 @@
 // 设置：学习量、发音、外观、音效、数据（含进度密钥）。
 import { api, speak } from "../api.js";
-import { h, fill, icons, toast, fail, ask, openLayer, gpuRenderer } from "../ui.js";
+import { h, fill, icons, toast, fail, ask, openLayer } from "../ui.js";
 import { app, applySettings, refreshNav } from "../app.js";
 import * as sfx from "../sfx.js";
 import { family } from "../fonts.js";
@@ -20,10 +20,6 @@ export async function mount(root) {
       if (!quiet) toast("已保存");
     } catch (e) { fail(e); }
   };
-  const askRestart = async () => {
-    if (await ask("重启程序吗？", "这项设置要重启才生效。正在背的进度都已经保存了。", { ok: "立即重启" })) api("restart").catch(fail);
-  };
-  const gpuName = h("span", { class: "path", text: gpuRenderer() });
   const row = (title, desc, ctl, cls = "") => h("div", { class: "set-row " + cls }, h("div", { class: "txt" }, h("b", { text: title }),
     desc ? (typeof desc === "string" ? h("span", { text: desc }) : desc) : null), h("div", { class: "ctl" }, ctl));
   const seg = (key, opts, after, quiet) => {
@@ -108,7 +104,7 @@ export async function mount(root) {
       row("标题和单词", "首页大标题、复习时的单词、各页标题。", fontSelect("font_title")),
       row("正文", "释义、例句、按钮和说明文字。", fontSelect("font_body")),
       row("导入字体", "支持 .ttf  .otf  .woff  .woff2。导入的字体会出现在上面两个列表里，文件存在数据文件夹的 fonts 里。" +
-        (app.info.desktop ? "" : android ? "（手机上的系统字体程序用不了，想换字体可以导入字体文件。）" : "（在浏览器里打开时看不到系统字体，可以导入字体文件。）"), act("导入字体文件…", () => fileInput.click())),
+        "（手机上的系统字体程序用不了，想换字体可以导入字体文件。）", act("导入字体文件…", () => fileInput.click())),
       fontData.user.length ? h("div", { class: "font-list" }, fontData.user.map((f) => h("div", { class: "font-item" },
         h("span", { class: "fname", style: { "font-family": `"ShiciUser-${f.id}", var(--sans)` }, text: f.name }),
         h("span", { class: "fmeta", text: `${f.format.toUpperCase()} · ${(f.size / 1048576).toFixed(1)} MB` }),
@@ -130,7 +126,6 @@ export async function mount(root) {
   api("fonts").then((d) => { fontData = d; app.info.user_fonts = d.user; renderFonts(); }).catch(() => {});
 
   // ---- 局域网同步 ----
-  const win = app.info.platform === "win32";
   const codeEl = h("span", { class: "sync-code" });
   const peersEl = h("div", { class: "sync-peers" });
   const ago = (t, now) => { const d = now - t; return d < 60 ? "刚刚" : d < 3600 ? `${Math.floor(d / 60)} 分钟前` : d < 86400 ? `${Math.floor(d / 3600)} 小时前` : "很久以前"; };
@@ -175,10 +170,6 @@ export async function mount(root) {
   };
   const syncRows = [
     row("同步码", "在一台设备上打开局域网同步会自动生成一个同步码；另一台设备点「填同步码」，填一样的就行。同步码不一样的设备互相看不到。", [codeEl, act("填同步码…", editCode)], "sub"),
-    win ? row("Windows 防火墙", "手机上显示连不上这台电脑时点这里：允许小梦的词书接收同一个局域网里的连接（只限局域网，外网连不进来）。Windows 会弹出管理员确认，点「是」。",
-      act("允许通过防火墙", async () => {
-        try { toast((await api("sync_firewall")).started ? "已设置。手机上过几秒会自动重试同步" : "没能打开管理员确认窗口", 6000); } catch (e) { fail(e); }
-      }), "sub") : null,
     row("附近的设备", peersEl, null, "sub"),
   ].filter(Boolean);
   syncs.push(paintSync);
@@ -202,7 +193,7 @@ export async function mount(root) {
     group(2, "VOICE · 发音",
       row("语速", "觉得读得太快或太慢可以调，单词、例句和系统语音都按这个速度读，音调不变。拖完会读一遍示例。",
         slider("voice_rate", 60, 130, 5, (v) => `${Number(v).toFixed(2).replace(/0$/, "")}×`, 100, () => speak("vocabulary", "en"))),
-      row("发音来源", "内置语音：程序自带的合成语音，词书里的英语和日语单词都有，不用联网，也不用给系统装语音包。在线真人：有道词典的发音（日语按词书上的读音去取），听过一次就存在本机。" + (android ? "系统语音：手机自带的文字转语音（TTS）。" : "系统语音：Windows 自带的朗读，需要装了对应语言的语音。") + "选中的来源没有某个词时，会自动换下一种。",
+      row("发音来源", "内置语音：程序自带的合成语音，词书里的英语和日语单词都有，不用联网，也不用给系统装语音包。在线真人：有道词典的发音（日语按词书上的读音去取），听过一次就存在本机。" + (android ? "系统语音：手机自带的文字转语音（TTS）。" : "系统语音：手机自带的文字转语音（TTS）。") + "选中的来源没有某个词时，会自动换下一种。",
         seg("voice", [["builtin", "内置语音"], ["online", "在线真人"], ["system", "系统语音"]])),
       row("在线发音口音", null, seg("accent", [["us", "美音"], ["uk", "英音"]])),
       row("自动朗读单词", "单词出现时自动读一遍。关掉后，显示答案时才读。", flag("autoplay", "自动朗读单词")),
@@ -221,16 +212,7 @@ export async function mount(root) {
       row("专业领域释义", "显示「[计] 专有权」「[医] …」这类计算机、医学、经济等专业用法。默认不显示。", flag("show_domain", "专业领域释义")),
       hiddenRow()),
     // 墨水屏只有一套白纸外观，v1.2.0 的「LOOK · 外观」组（主题/动画/暗色模式）不适用，不引入。
-    app.info.can_restart && win ? group(3.2, "DISPLAY · 画面渲染",
-      row("画面渲染方式",
-        "自动：N 卡、A 卡用 OpenGL，其他显卡用 D3D11。如果偶尔整个窗口空白闪一下（开着 Wallpaper Engine 这类动态壁纸时更容易出现），可以手动换另一种试试。改完要重启，重启后会让你确认画面是否正常，不确认 15 秒后自动换回；万一打不开，下次启动也会自动换回。",
-        seg("render", [["auto", "自动"], ["d3d11", "D3D11"], ["opengl", "OpenGL"]], askRestart)),
-      row("渲染显卡",
-        "双显卡电脑上用哪张显卡画界面：高性能是独立显卡，省电是核显。和 Windows「设置 → 显示 → 图形」里给程序选显卡是同一个设置，选回「自动」会恢复原样。只有一张显卡的电脑选哪个都一样。台式机的显示器一般插在独显上，选「省电」可能打不开，程序会自动换回。改完要重启。",
-        seg("gpu", [["auto", "自动"], ["high", "高性能"], ["low", "省电"]], askRestart)),
-      row("清晰文字（实验）", "文字边缘发虚、有锯齿时可以试试：改用 ClearType 那样的彩色抗锯齿画字，在缩放 100% 的普通屏幕上小字更清楚。改完要重启；效果不好就关掉。",
-        toggle(() => s.lcd_text, async (v) => { await set({ lcd_text: v }, true); askRestart(); }, "清晰文字")),
-      row("当前使用", null, gpuName)) : null,
+    // 墨水屏只有一套白纸外观，Windows 桌面版的画面渲染 / 显卡 / 暗色等设置不适用。
     group(3, "FONT · 字体", fontsBox),
     group(4, android ? "SOUND · 音效与震动" : "SOUND · 音效",
       row("按键音效", "显示答案、评分、点按钮时给一点声音反馈。", toggle(() => s.sfx, async (v) => { await set({ sfx: v }, true); if (v) sfx.play("good", { force: true }); }, "按键音效")),
@@ -239,7 +221,6 @@ export async function mount(root) {
       sfxRows),
     group(4.5, "SYNC · 同步",
       row("局域网同步", "手机和电脑连着同一个 Wi-Fi、都打开小梦的词书时，自动合并两边的学习进度，在哪台设备上背都行。合并规则和进度文件一样，删掉的词、撤销的复习也会同步。数据只在局域网里直接传，不经过任何服务器。" +
-        (win ? "第一次打开时 Windows 可能会问是否允许程序访问网络，请选「允许」。" : ""),
         toggle(() => s.lan_sync, (v) => set({ lan_sync: v }, true), "局域网同步")),
       syncRows),
     group(5, "DATA · 数据",
@@ -320,7 +301,7 @@ async function exportFile() {
   a.click();
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
   const size = r.bytes < 1048576 ? Math.max(1, Math.round(r.bytes / 1024)) + " KB" : (r.bytes / 1048576).toFixed(1) + " MB";
-  toast(app.info.desktop ? `进度文件已生成（${r.words} 个词，${size}），选一个地方保存就行` : `进度文件已下载：${r.filename}（${size}）`, 5000);
+  toast(`进度文件已生成（${r.words} 个词，${size}），选一个地方保存就行`, 5000);
 }
 
 // 导入进度：默认选文件（也可以把文件拖进来），也能切换成粘贴密钥

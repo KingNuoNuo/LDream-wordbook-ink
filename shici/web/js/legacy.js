@@ -159,10 +159,6 @@
             return true;
           } catch (e) {
             webAudioOk = false;
-            if (app_desktop()) {
-              await api("speak", { text, lang, kind, web: false });
-              return false;
-            }
           }
         }
         if (audio) audio.pause();
@@ -186,7 +182,7 @@
       return false;
     }
   }
-  var token, qToken, m, audio, warned, rate, app_desktop, actx, voiceOut, playing, webAudioOk, decoded, playingEl;
+  var token, qToken, m, audio, warned, rate, actx, voiceOut, playing, webAudioOk, decoded, playingEl;
   var init_api = __esm({
     "shici/web/js/api.js"() {
       token = sessionStorage.getItem("shici-token") || "";
@@ -200,7 +196,6 @@
       audio = null;
       warned = {};
       rate = 1;
-      app_desktop = () => !!window.__shiciDesktop;
       actx = null;
       voiceOut = null;
       playing = null;
@@ -820,20 +815,6 @@
     if (d < 30.5) return Math.round(d) + " 天";
     if (d < 365) return (d / 30.4).toFixed(1).replace(/\.0$/, "") + " 个月";
     return (d / 365).toFixed(1).replace(/\.0$/, "") + " 年";
-  }
-  function gpuRenderer() {
-    var _a2;
-    try {
-      const gl = document.createElement("canvas").getContext("webgl");
-      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      let r = gl ? gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : "";
-      (_a2 = gl == null ? void 0 : gl.getExtension("WEBGL_lose_context")) == null ? void 0 : _a2.loseContext();
-      const m2 = r.match(/^ANGLE \((.*)\)$/);
-      if (m2) r = m2[1].split(", ").length >= 2 ? m2[1].split(", ")[1] : m2[1];
-      return r.replace(/\s*\(0x[0-9a-f]+\)/i, "").replace(/\s+(Direct3D\d+|OpenGL).*$/i, "").replace(/\/PCIe.*$/i, "").trim() || "未知";
-    } catch (e) {
-      return "未知";
-    }
   }
   function wordExtras(it, compact = false) {
     var _a2, _b, _c, _d;
@@ -3240,19 +3221,6 @@
       window.ShiciAndroid.printHtml(r2.html, location.origin + "/", r2.filename.replace(/\.pdf$/, ""));
       return toast("在打印页面里选「另存为 PDF」就能存到手机，也可以直接连打印机", 5e3);
     }
-    if (app.info.pdf) {
-      const r2 = await api("dictation_pdf", p);
-      const bytes = Uint8Array.from(atob(r2.data), (c) => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      const a = h("a", { href: url, download: r2.filename, style: { display: "none" } });
-      document.body.append(a);
-      a.click();
-      setTimeout(() => {
-        a.remove();
-        URL.revokeObjectURL(url);
-      }, 6e4);
-      return toast("听写纸已生成（".concat(r2.count, " 题），选一个地方保存就行"), 4500);
-    }
     const r = await api("dictation", p);
     const w = window.open("", "_blank");
     if (!w) return toast("浏览器拦截了新窗口，请允许弹出窗口后再试");
@@ -3639,10 +3607,6 @@
         fail(e);
       }
     };
-    const askRestart = async () => {
-      if (await ask("重启程序吗？", "这项设置要重启才生效。正在背的进度都已经保存了。", { ok: "立即重启" })) api("restart").catch(fail);
-    };
-    const gpuName = h("span", { class: "path", text: gpuRenderer() });
     const row = (title, desc, ctl, cls = "") => h("div", { class: "set-row " + cls }, h(
       "div",
       { class: "txt" },
@@ -3760,7 +3724,7 @@
         fontsBox,
         row("标题和单词", "首页大标题、复习时的单词、各页标题。", fontSelect("font_title")),
         row("正文", "释义、例句、按钮和说明文字。", fontSelect("font_body")),
-        row("导入字体", "支持 .ttf  .otf  .woff  .woff2。导入的字体会出现在上面两个列表里，文件存在数据文件夹的 fonts 里。" + (app.info.desktop ? "" : android2 ? "（手机上的系统字体程序用不了，想换字体可以导入字体文件。）" : "（在浏览器里打开时看不到系统字体，可以导入字体文件。）"), act("导入字体文件…", () => fileInput.click())),
+        row("导入字体", "支持 .ttf  .otf  .woff  .woff2。导入的字体会出现在上面两个列表里，文件存在数据文件夹的 fonts 里。（手机上的系统字体程序用不了，想换字体可以导入字体文件。）", act("导入字体文件…", () => fileInput.click())),
         fontData.user.length ? h("div", { class: "font-list" }, fontData.user.map((f) => h(
           "div",
           { class: "font-item" },
@@ -3797,7 +3761,6 @@
       renderFonts();
     }).catch(() => {
     });
-    const win = app.info.platform === "win32";
     const codeEl = h("span", { class: "sync-code" });
     const peersEl = h("div", { class: "sync-peers" });
     const ago = (t, now) => {
@@ -3863,18 +3826,6 @@
     };
     const syncRows = [
       row("同步码", "在一台设备上打开局域网同步会自动生成一个同步码；另一台设备点「填同步码」，填一样的就行。同步码不一样的设备互相看不到。", [codeEl, act("填同步码…", editCode)], "sub"),
-      win ? row(
-        "Windows 防火墙",
-        "手机上显示连不上这台电脑时点这里：允许小梦的词书接收同一个局域网里的连接（只限局域网，外网连不进来）。Windows 会弹出管理员确认，点「是」。",
-        act("允许通过防火墙", async () => {
-          try {
-            toast((await api("sync_firewall")).started ? "已设置。手机上过几秒会自动重试同步" : "没能打开管理员确认窗口", 6e3);
-          } catch (e) {
-            fail(e);
-          }
-        }),
-        "sub"
-      ) : null,
       row("附近的设备", peersEl, null, "sub")
     ].filter(Boolean);
     syncs.push(paintSync);
@@ -3913,7 +3864,7 @@
         ),
         row(
           "发音来源",
-          "内置语音：程序自带的合成语音，词书里的英语和日语单词都有，不用联网，也不用给系统装语音包。在线真人：有道词典的发音（日语按词书上的读音去取），听过一次就存在本机。" + (android2 ? "系统语音：手机自带的文字转语音（TTS）。" : "系统语音：Windows 自带的朗读，需要装了对应语言的语音。") + "选中的来源没有某个词时，会自动换下一种。",
+          "内置语音：程序自带的合成语音，词书里的英语和日语单词都有，不用联网，也不用给系统装语音包。在线真人：有道词典的发音（日语按词书上的读音去取），听过一次就存在本机。" + (android2 ? "系统语音：手机自带的文字转语音（TTS）。" : "系统语音：手机自带的文字转语音（TTS）。") + "选中的来源没有某个词时，会自动换下一种。",
           seg("voice", [["builtin", "内置语音"], ["online", "在线真人"], ["system", "系统语音"]])
         ),
         row("在线发音口音", null, seg("accent", [["us", "美音"], ["uk", "英音"]])),
@@ -3946,29 +3897,7 @@
         hiddenRow()
       ),
       // 墨水屏只有一套白纸外观，v1.2.0 的「LOOK · 外观」组（主题/动画/暗色模式）不适用，不引入。
-      app.info.can_restart && win ? group(
-        3.2,
-        "DISPLAY · 画面渲染",
-        row(
-          "画面渲染方式",
-          "自动：N 卡、A 卡用 OpenGL，其他显卡用 D3D11。如果偶尔整个窗口空白闪一下（开着 Wallpaper Engine 这类动态壁纸时更容易出现），可以手动换另一种试试。改完要重启，重启后会让你确认画面是否正常，不确认 15 秒后自动换回；万一打不开，下次启动也会自动换回。",
-          seg("render", [["auto", "自动"], ["d3d11", "D3D11"], ["opengl", "OpenGL"]], askRestart)
-        ),
-        row(
-          "渲染显卡",
-          "双显卡电脑上用哪张显卡画界面：高性能是独立显卡，省电是核显。和 Windows「设置 → 显示 → 图形」里给程序选显卡是同一个设置，选回「自动」会恢复原样。只有一张显卡的电脑选哪个都一样。台式机的显示器一般插在独显上，选「省电」可能打不开，程序会自动换回。改完要重启。",
-          seg("gpu", [["auto", "自动"], ["high", "高性能"], ["low", "省电"]], askRestart)
-        ),
-        row(
-          "清晰文字（实验）",
-          "文字边缘发虚、有锯齿时可以试试：改用 ClearType 那样的彩色抗锯齿画字，在缩放 100% 的普通屏幕上小字更清楚。改完要重启；效果不好就关掉。",
-          toggle(() => s.lcd_text, async (v) => {
-            await set({ lcd_text: v }, true);
-            askRestart();
-          }, "清晰文字")
-        ),
-        row("当前使用", null, gpuName)
-      ) : null,
+      // 墨水屏只有一套白纸外观，Windows 桌面版的画面渲染 / 显卡 / 暗色等设置不适用。
       group(3, "FONT · 字体", fontsBox),
       group(
         4,
@@ -3990,11 +3919,7 @@
       group(
         4.5,
         "SYNC · 同步",
-        row(
-          "局域网同步",
-          "手机和电脑连着同一个 Wi-Fi、都打开小梦的词书时，自动合并两边的学习进度，在哪台设备上背都行。合并规则和进度文件一样，删掉的词、撤销的复习也会同步。数据只在局域网里直接传，不经过任何服务器。" + (win ? "第一次打开时 Windows 可能会问是否允许程序访问网络，请选「允许」。" : ""),
-          toggle(() => s.lan_sync, (v) => set({ lan_sync: v }, true), "局域网同步")
-        ),
+        row("局域网同步", "手机和电脑连着同一个 Wi-Fi、都打开小梦的词书时，自动合并两边的学习进度，在哪台设备上背都行。合并规则和进度文件一样，删掉的词、撤销的复习也会同步。数据只在局域网里直接传，不经过任何服务器。" + toggle(() => s.lan_sync, (v) => set({ lan_sync: v }, true), "局域网同步")),
         syncRows
       ),
       group(
@@ -4150,7 +4075,7 @@
       URL.revokeObjectURL(url);
     }, 6e4);
     const size = r.bytes < 1048576 ? Math.max(1, Math.round(r.bytes / 1024)) + " KB" : (r.bytes / 1048576).toFixed(1) + " MB";
-    toast(app.info.desktop ? "进度文件已生成（".concat(r.words, " 个词，").concat(size, "），选一个地方保存就行") : "进度文件已下载：".concat(r.filename, "（").concat(size, "）"), 5e3);
+    toast("进度文件已生成（".concat(r.words, " 个词，").concat(size, "），选一个地方保存就行"), 5e3);
   }
   function importProgress(mode = "file") {
     const box = h("textarea", { class: "keybox scroll", placeholder: "在这里粘贴进度密钥（以 XMCS1. 开头，Ctrl+V）", spellcheck: "false", "aria-label": "粘贴进度密钥" });
@@ -4828,57 +4753,6 @@
       current = { el };
     }
   }
-  function confirmRender() {
-    let left = 15, kept = false, timer = 0;
-    const count = h("b", { text: String(left) });
-    const revert = async () => {
-      clearInterval(timer);
-      try {
-        await api("settings_set", { render: "auto", gpu: "auto" });
-        await api("restart");
-      } catch (e) {
-        fail(e);
-      }
-    };
-    openLayer("modal", (close) => [
-      h("div", { class: "modal-head" }, h(
-        "div",
-        {},
-        h("span", { class: "label", text: "DISPLAY · 画面" }),
-        h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "画面设置已更改" })
-      )),
-      h("div", { class: "modal-body" }, h("p", { class: "note" }, "画面显示正常吗？", count, " 秒后没有确认，会自动换回原来的方式并重启。")),
-      h(
-        "div",
-        { class: "modal-foot" },
-        h("button", { class: "btn ghost sm", onclick: () => {
-          kept = true;
-          close();
-          revert();
-        } }, "换回去"),
-        h("button", { class: "btn sm", autofocus: true, onclick: () => {
-          kept = true;
-          clearInterval(timer);
-          api("render_confirm").catch(() => {
-          });
-          close();
-          toast("已保留新的渲染方式");
-        } }, "正常，保留")
-      )
-    ], { width: "460px", onClose: () => {
-      if (!kept) {
-        kept = true;
-        clearInterval(timer);
-        api("render_confirm").catch(() => {
-        });
-      }
-    } });
-    timer = setInterval(() => {
-      left -= 1;
-      count.textContent = String(left);
-      if (left <= 0) revert();
-    }, 1e3);
-  }
   async function quietRefresh() {
     var _a2;
     const [, name = "home", query = ""] = location.hash.match(/^#\/(\w+)\??(.*)$/) || [];
@@ -4934,7 +4808,6 @@
     $("#navDate").textContent = "".concat(now.getFullYear(), ".").concat(String(now.getMonth() + 1).padStart(2, "0"), ".").concat(String(now.getDate()).padStart(2, "0"), " ").concat(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][now.getDay()]);
     try {
       app.info = await api("bootstrap");
-      window.__shiciDesktop = !!app.info.desktop;
       if (app.info.android) document.documentElement.dataset.shell = "android";
       applySettings(app.info.settings);
     } catch (e) {
@@ -4945,12 +4818,6 @@
     if (!/^#\/\w+/.test(location.hash)) history.replaceState(null, "", "#/home");
     (_a2 = document.fonts) == null ? void 0 : _a2.ready.then(() => moveInk((location.hash.match(/^#\/(\w+)/) || [])[1] || "home"));
     route();
-    if (app.info.can_restart) {
-      requestAnimationFrame(() => requestAnimationFrame(() => api("display_ok", { renderer: gpuRenderer().replace(/^未知$/, "") }).catch(() => {
-      })));
-    }
-    if (app.info.display_reverted) toast("上次的画面设置（渲染方式 / 显卡）没能正常打开程序，已自动换回「自动」。", 7e3);
-    if (app.info.render_trial) confirmRender();
     setTimeout(() => {
       for (const f of ['700 1em "Shici Serif"', '700 1em "Shici Serif JP"', '500 1em "Shici Sans"', '500 1em "Shici Mono"']) document.fonts.load(f, "词あa").catch(() => {
       });

@@ -665,16 +665,6 @@ async function makeDictation(p) {
     window.ShiciAndroid.printHtml(r.html, location.origin + "/", r.filename.replace(/\.pdf$/, ""));
     return toast("在打印页面里选「另存为 PDF」就能存到手机，也可以直接连打印机", 5000);
   }
-  if (app.info.pdf) {
-    const r = await api("dictation_pdf", p);
-    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    const a = h("a", { href: url, download: r.filename, style: { display: "none" } });
-    document.body.append(a);
-    a.click();
-    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
-    return toast(`听写纸已生成（${r.count} 题），选一个地方保存就行`, 4500);
-  }
   // 浏览器里：新开一页直接打印
   const r = await api("dictation", p);
   const w = window.open("", "_blank");

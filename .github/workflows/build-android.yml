@@ -109,7 +109,7 @@ jobs:
           [ -f android/keystore.properties ] && signed="signed"
           for abi in armv7 arm64; do
             [ -f "out/$abi.apk" ] || { echo "缺少 $abi 产物"; exit 1; }
-            cp "out/$abi.apk" "dist/LDream-wordbook-v${ver}-${abi}-en-only-${signed}.apk"
+            cp "out/$abi.apk" "dist/LDream-wordbook-ink-v${ver}-${abi}-en-only-${signed}.apk"
           done
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist
@@ -117,7 +117,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: LDream-wordbook-android-en
+          name: LDream-wordbook-ink-android-en
           path: dist/*
           if-no-files-found: error
           retention-days: 30

@@ -1,8 +1,8 @@
-# 小梦的词书 · 安卓版
+# 小梦的词书 · ink（安卓墨水屏版）
 
-安卓版和电脑版是**同一套代码**：界面是 `shici/web`，背单词、词典、发音都是 `shici/*.py`。
-安卓这边只是一个外壳。它用 [Chaquopy](https://chaquo.com/chaquopy/) 在手机上运行 Python，再用 WebView 打开界面。
-所以电脑版改了功能，重新打包一次安卓版就同步了。版本号从 `shici/__init__.py` 读取，和电脑版一致。
+界面是 `shici/web`，背单词、词典、发音都是 `shici/*.py`。安卓这边只是一个外壳：
+用 [Chaquopy](https://chaquo.com/chaquopy/) 在手机上运行 Python（3.11），再用 WebView 打开界面。
+版本号从 `shici/__init__.py` 读取。本仓库只包含安卓版，不再包含 Windows 桌面程序。
 
 ## 构建
 
@@ -51,7 +51,7 @@ R8 压缩的正式版（`-Pslim` 仅英语），一次出 **armv7（32 位）+ a
 推 tag 时还会自动创建 GitHub Release 并附上 APK 与 `SHA256SUMS.txt`；也可以在 Actions 页面手动
 `Run workflow`（勾选 release 即同时发布）。
 
-产物命名：`LDream-wordbook-v<版本>-<abi>-en-only-<签名状态>.apk`。
+产物命名：`LDream-wordbook-ink-v<版本>-<abi>-en-only-<签名状态>.apk`。
 要让 CI 产出可直接安装的签名包，在仓库 Settings → Secrets 里配置 4 个变量（不配也能构建，只是 unsigned）：
 
 | Secret | 值 |
@@ -103,7 +103,7 @@ adb install -r app/build/outputs/apk/arm64/debug/app-arm64-debug.apk   # 64 位�
 
 ## 墨水屏（电子纸）设备
 
-手机上打开 **设置 → 外观 → 墨水屏阅读** 就切到墨水屏版式（电脑版同一个开关，详见 [../docs/EINK.md](../docs/EINK.md)）。
+墨水屏版式是**唯一外观**，写死在 `index.html` 的 `data-eink="on"`，没有开关（详见 [../docs/EINK.md](../docs/EINK.md)）。
 外壳这边配合做了这些事，全部是「电子纸怎么省刷新、怎么少闪」这一点出发：
 
 | 行为 | 做法 |
@@ -136,6 +136,6 @@ node tools/build-legacy.mjs
 ## 说明
 
 - 按 ABI 出两个包：`armv7`（32 位，老墨水屏手机）和 `arm64`（现在的主流手机）。最低支持 Android 7.0。
-- 学习记录在应用自己的数据目录里，卸载时会被删除。换手机或在电脑和手机之间同步，请用「设置 → 数据 → 进度文件 / 进度密钥」。
+- 学习记录在应用自己的数据目录里，卸载时会被删除。换手机请用「设置 → 数据 → 进度文件 / 进度密钥」。
 - 导出的进度文件、CSV、备份保存在手机的「下载/小梦的词书」文件夹。
-- 屏幕宽度 720px 以下使用手机布局（`shici/web/css/phone.css`），平板横屏时和电脑版布局相同。
+- 屏幕宽度 720px 以下使用手机布局（`shici/web/css/phone.css`）；已锁定竖屏（`screenOrientation="portrait"`）。

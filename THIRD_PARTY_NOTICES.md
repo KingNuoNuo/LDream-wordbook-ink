@@ -71,7 +71,6 @@ remain with Princeton University and LICENSEE agrees to preserve same.
 | 库 | 用途 | 许可证 |
 |---|---|---|
 | [py-fsrs](https://github.com/open-spaced-repetition/py-fsrs) | FSRS 记忆调度算法 | MIT |
-| [PySide6](https://doc.qt.io/qtforpython-6/) | 桌面窗口、Qt WebEngine、系统语音 | LGPL-3.0 |
 | [openpyxl](https://openpyxl.readthedocs.io/) | 读取 .xlsx 词表 | MIT |
 
 ## 在线发音

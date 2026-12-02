@@ -2,7 +2,7 @@
 //
 // 这里只做「界面行为」这一层，视觉全部交给 css/eink.css（<html data-eink="on"> 才生效）。
 // 三件事：
-//   1. applyEink(settings)  按设置里的 eink / theme 打开或关掉模式，挂好页脚；
+//   1. applyEink(settings)  挂好页脚、确认 data-eink="on"；模式恒开，没有开关；
 //   2. turn(dir)            翻页：复习页里翻的是词卡，其他页面翻的是章节（00 今日 … 04 设置）；
 //   3. registerTurn(fn)     页面自己接管翻页（复习页用它把「向后翻」接成显示答案 / 认识）。
 //

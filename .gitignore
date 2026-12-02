@@ -8,10 +8,6 @@ dist/
 *.spec
 demo-data/
 .DS_Store
-Thumbs.db
-tools/launcher/*.pdb
-tools/launcher/zig-cache/
-tools/launcher/.zig-cache/
 # 打包降级 js 用的 esbuild（只在开发机上跑，生成物 legacy.js 进仓库）
 tools/node_modules/
 

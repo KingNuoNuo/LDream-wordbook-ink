@@ -1,7 +1,6 @@
 """生成一份演示用的学习记录（模拟最近 50 天的学习），用来截图或试用界面。
 
     python tools/seed_demo.py --data ./demo-data
-    python -m shici --data ./demo-data
 """
 from __future__ import annotations
 

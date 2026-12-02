@@ -110,16 +110,13 @@ DEFAULTS = {
     "show_roots": False,    # 英语单词显示词根拆分和同根词
     "show_related": False,  # 英语单词显示近义词、反义词   # 显示「[计]」「[医]」这类专业领域释义
     "update_check": True,   # 启动时联网检查有没有新版本（只访问 GitHub 的发布页接口）
-    "render": "auto",       # 画面渲染方式（Windows 桌面版）：auto 自动（N 卡 / A 卡用 OpenGL）/ d3d11 / opengl
-    "gpu": "auto",          # 渲染用哪张显卡（Windows 双显卡）：auto 系统决定 / high 高性能 / low 省电
-    "lcd_text": False,      # 清晰文字（Windows 桌面版，实验）：让网页引擎用 ClearType 式的彩色抗锯齿画字
     "lan_sync": False,      # 局域网同步：同一个 Wi-Fi 下的手机和电脑自动合并进度
     "sync_code": "",        # 同步码：两台设备填一样的才会互相同步
 }
-RELEASES_API = "https://api.github.com/repos/QZLDream/LDream-wordbook/releases/latest"
+RELEASES_API = "https://api.github.com/repos/KingNuoNuo/LDream-wordbook-ink/releases/latest"
 LINKS = {
-    "github": "https://github.com/QZLDream/LDream-wordbook",
-    "releases": "https://github.com/QZLDream/LDream-wordbook/releases/latest",
+    "github": "https://github.com/KingNuoNuo/LDream-wordbook-ink",
+    "releases": "https://github.com/KingNuoNuo/LDream-wordbook-ink/releases/latest",
     "bilibili": "https://space.bilibili.com/397075230",
     "netdisk": "https://pan.baidu.com/s/1FHgXzc63Vxhqn1hGDLpuLQ?pwd=2922",
     "netdisk_code": "2922",
@@ -159,7 +156,7 @@ def dictation_html(words: list[dict], title: str, mode: str, answers: bool, when
     head = (f'<header><div><b>{e(title)}</b><span>小梦的词书 · 听写纸 · {when:%Y.%m.%d} · 共 {len(words)} 题 · '
             f'{"看释义写单词" if mode == "zh" else "看单词写释义"}</span></div>'
             '<div class="who">姓名 <i></i> 得分 <i></i></div></header>')
-    foot = '<footer>小梦的词书 · github.com/QZLDream/LDream-wordbook</footer>'
+    foot = '<footer>小梦的词书 · github.com/KingNuoNuo/LDream-wordbook-ink</footer>'
     pages = []
     for i in range(0, len(items), 40):
         pages.append(f'<section class="page">{head if i == 0 else ""}<ol class="sheet">{"".join(items[i:i + 40])}</ol>{foot}</section>')
@@ -223,8 +220,6 @@ class Core:
         for r in self.db.execute("SELECT k, v FROM settings"):
             if r["k"] in DEFAULTS:
                 self.settings[r["k"]] = json.loads(r["v"])
-        if self.settings["render"] not in ("auto", "d3d11", "opengl"):  # 0.5.3 的「软件渲染」已去掉
-            self.settings["render"] = "auto"
         self.srs = Srs(self.settings["retention"])
         self._apply_gloss()
         self._refresh_books()
@@ -236,15 +231,9 @@ class Core:
         self.clipboard = None  # 桌面外壳注入：clipboard(text) 写入系统剪贴板
         self.voice_langs: set[str] | None = None  # 系统语音支持的语言；None = 还不知道
         self.opener = None   # 桌面外壳注入：opener(path) 在文件管理器里打开
-        self.restarter = None      # 桌面外壳注入：restarter() 重启程序（换渲染方式后用）
         self.android = False       # 安卓版外壳设置
         self.file_saver = None     # 安卓版注入：file_saver(路径) 把导出的文件存到手机的“下载”文件夹，返回给人看的位置
-        self.render_trial = False  # 桌面外壳设置：这次是不是刚换了渲染方式、等用户确认画面正常
-        self.render_confirm = None # 桌面外壳注入：用户确认新的渲染方式没问题
-        self.display_ok = None     # 桌面外壳注入：界面已经正常画出来（参数：网页用的显卡名）
-        self.display_reverted = False  # 上次的画面设置没能正常打开，这次已自动换回默认
         self.url_opener = None  # 桌面外壳注入：url_opener(url) 用系统浏览器打开网页
-        self.pdf_maker = None   # 桌面外壳注入：pdf_maker(html) -> PDF 文件内容（听写纸用网页引擎排版后存成 PDF）
         self.device_name = ""   # 局域网同步时给对方看的设备名；空 = 用电脑名
         from .lansync import LanSync
         self.sync = LanSync(self)
@@ -1194,8 +1183,8 @@ class Core:
     # ------------------------------------------------------------ 设置与数据
     def api_bootstrap(self, p: dict) -> dict:
         return {"app": APP_NAME, "version": __version__, "settings": self.settings, "data_dir": str(self.dir), "links": LINKS,
-                "desktop": self.speaker is not None,
-                "can_restart": self.restarter is not None, "android": self.android, "pdf": self.pdf_maker is not None, "platform": sys.platform, "render_trial": self.render_trial, "display_reverted": self.display_reverted, "voice_packs": self.voice.pack_langs(), "user_fonts": self.fonts.list()}
+                "android": self.android,
+                "voice_packs": self.voice.pack_langs(), "user_fonts": self.fonts.list()}
 
     # ------------------------------------------------------------ 字体
     def api_fonts(self, p: dict) -> dict:
@@ -1216,30 +1205,12 @@ class Core:
             self.api_settings_set(reset)
         return {"user": self.fonts.list(), "settings": self.settings}
 
-    def api_restart(self, p: dict) -> dict:
-        """重启程序（桌面版）。浏览器里打开的没法自己重启。"""
-        if not self.restarter:
-            return {"restarting": False}
-        self.restarter()
-        return {"restarting": True}
-
-    def api_display_ok(self, p: dict) -> dict:
-        if self.display_ok:
-            self.display_ok(str(p.get("renderer") or "")[:200])
-        return {"ok": True}
-
-    def api_render_confirm(self, p: dict) -> dict:
-        self.render_trial = False
-        if self.render_confirm:
-            self.render_confirm()
-        return {"ok": True}
-
     def api_settings_set(self, p: dict) -> dict:
         ranges = {"new_per_day": (0, 500), "review_per_day": (0, 5000), "day_start": (0, 12)}
         ranges["sfx_volume"] = (0, 100)
         choices = {"order": ("freq", "random", "alpha"), "voice": ("builtin", "online", "system"), "accent": ("us", "uk"),
                    "sfx_set": ("wood", "felt", "stone", "keys", "glass"), "gloss_en": ("zh", "ja"), "gloss_ja": ("zh", "en"),
-                   "render": ("auto", "d3d11", "opengl"), "gpu": ("auto", "high", "low")}
+                   }
         for k, v in p.items():
             if k not in DEFAULTS:
                 continue
@@ -1301,7 +1272,7 @@ class Core:
         """问 GitHub 最新发布的版本号。联网失败不报错，只返回 ok=False。"""
         import urllib.request
         req = urllib.request.Request(RELEASES_API, headers={"Accept": "application/vnd.github+json",
-                                                            "User-Agent": f"LDream-wordbook/{__version__}"})
+                                                            "User-Agent": f"LDream-wordbook-ink/{__version__}"})
         try:
             with urllib.request.urlopen(req, timeout=8) as r:
                 d = json.loads(r.read().decode("utf-8"))
@@ -1443,16 +1414,6 @@ class Core:
         html = dictation_html(words, title, mode, bool(p.get("answers", True)), datetime.fromtimestamp(self.clock()))
         name = f"听写纸-{title}-{datetime.fromtimestamp(self.clock()):%m%d-%H%M}.pdf"
         return {"html": html, "count": len(words), "filename": re.sub(r'[\\/:*?"<>|]+', "-", name)}
-
-    def api_dictation_pdf(self, p: dict) -> dict:
-        """桌面版：直接排成 PDF 交给界面保存（安卓版用系统的打印 / 另存为 PDF）。"""
-        if not self.pdf_maker:
-            raise ApiError("这个版本不能直接生成 PDF")
-        r = self.api_dictation(p)
-        data = self.pdf_maker(r["html"])
-        if not data:
-            raise ApiError("PDF 生成失败")
-        return {"filename": r["filename"], "count": r["count"], "data": base64.b64encode(data).decode("ascii")}
 
     def api_export(self, p: dict) -> dict:
         out = self.dir / "exports"
@@ -1730,8 +1691,6 @@ class Core:
     def api_sync_status(self, p: dict) -> dict:
         return self.sync.status()
 
-    def api_sync_firewall(self, p: dict) -> dict:
-        return {"started": self.sync.open_firewall()}
 
     def api_clipboard_copy(self, p: dict) -> dict:
         if self.clipboard and p.get("text"):

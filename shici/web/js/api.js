@@ -29,7 +29,6 @@ export function setVoiceRate(r) {
   try { window.ShiciAndroid?.setSpeechRate?.(rate); } catch { /* 旧版安卓外壳没有这个接口 */ }
 }
 // 是不是桌面版（启动时 app.js 会设置）；不直接引用 app.js，避免循环依赖
-const app_desktop = () => !!window.__shiciDesktop;
 function webSpeech(text, lang) {
   if (window.ShiciAndroid) return window.ShiciAndroid.speak(text, lang);  // 安卓 WebView 没有网页朗读，交给系统 TTS
   if (!("speechSynthesis" in window)) return;
@@ -123,9 +122,8 @@ export async function speak(text, lang = "en", kind = "word") {
     if (r.audio) {
       if (web) {
         try { await playClip(`${kind}|${lang}|${text}|${r.source}`, r.audio); return true; } catch {
-          // 解码不了（个别系统的内置浏览器不支持 MP3）：以后都交回桌面程序播放
+          // 解码不了（个别系统的内置浏览器不支持 MP3）：退回 <audio> 播放
           webAudioOk = false;
-          if (app_desktop()) { await api("speak", { text, lang, kind, web: false }); return false; }
         }
       }
       if (audio) audio.pause();

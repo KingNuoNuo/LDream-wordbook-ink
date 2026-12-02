@@ -20,7 +20,6 @@ import json
 import lzma
 import secrets
 import socket
-import sys
 import threading
 import time
 from datetime import datetime
@@ -451,32 +450,6 @@ class LanSync:
                           "pending": online and bool(p.get("need_since"))})
         peers.sort(key=lambda x: (not x["online"], -x["last_ok"]))
         return {"running": self.running, "name": self.name, "ips": self._local_ips() if self.running else [],
-                "error": self.error, "peers": peers, "firewall": sys.platform == "win32",
+                "error": self.error, "peers": peers, "firewall": False,
                 "merged_at": int(self.merged["at"]), "merged_from": self.merged["from"], "merged_changes": self.merged["changes"],
                 "now": int(now)}
-
-    # ------------------------------------------------------------ Windows 防火墙
-    def open_firewall(self) -> bool:
-        """Windows：给运行本程序的 Python 加一条“允许局域网连进来”的入站规则（只限本地子网），
-        并删掉 Windows 之前因为没点「允许」而自动加的阻止规则。要管理员权限，会弹出 UAC 确认。"""
-        if sys.platform != "win32":
-            return False
-        import ctypes
-        exe = Path(sys.executable)
-        progs = [str(exe)] + [str(exe.with_name(n)) for n in ("python.exe", "pythonw.exe") if exe.with_name(n) != exe and exe.with_name(n).exists()]
-        ps = []
-        for prog in progs:
-            q = prog.replace("'", "''")
-            ps.append(f"Get-NetFirewallApplicationFilter -Program '{q}' -ErrorAction SilentlyContinue | Get-NetFirewallRule | "
-                      "Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule")
-            ps.append(f"Remove-NetFirewallRule -DisplayName '小梦的词书 局域网同步' -ErrorAction SilentlyContinue")
-        for prog in progs:
-            q = prog.replace("'", "''")
-            ps.append(f"New-NetFirewallRule -DisplayName '小梦的词书 局域网同步' -Direction Inbound -Action Allow -Program '{q}' "
-                      "-RemoteAddress LocalSubnet -Profile Any | Out-Null")
-        script = "; ".join(dict.fromkeys(ps))
-        import base64 as b64
-        enc = b64.b64encode(script.encode("utf-16-le")).decode("ascii")
-        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe",
-                                                f"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {enc}", None, 0)
-        return int(r) > 32

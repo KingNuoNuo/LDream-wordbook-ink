@@ -1,8 +1,8 @@
-# 墨水屏阅读模式（E-INK）
+# 墨水屏版式（E-INK）
 
-> 「小梦的词书」的第二种形态：把界面按**墨水屏阅读器**的方式重排一遍。
-> 打开后是纯黑白、零动画、一屏一页，靠翻页而不是滚动来背单词，正文换成衬线大字。
-> 适合文石 / 掌阅 / Kindle（安卓）/ 海信墨水屏手机这类设备，也适合普通电脑接一台墨水屏显示器。
+> 「小梦的词书 · ink」的唯一外观：把界面按**墨水屏阅读器**的方式重排。
+> 纯黑白、零动画、一屏一页，靠翻页而不是滚动来背单词，正文换成衬线大字。
+> 适合文石 / 掌阅 / Kindle（安卓）/ 海信墨水屏手机这类设备。
 
 ![今日（墨水屏）](screenshots/eink/home.png)
 
@@ -64,16 +64,10 @@
 
 ## 2. 怎么打开
 
-三种方式，效果一样，都记在设置里（`user.db` 的 `eink`）：
+本仓库是墨水屏专用分支：`<html data-eink="on">` 写死在 `index.html`，`isEink()` 恒为真，
+没有开关，也不需要启动参数。所有页面从一开始就是纯黑白、零动画、一屏一页的版式。
 
-```bash
-python -m shici --eink         # 每次都用墨水屏模式启动，并且窗口全屏（F11 退出全屏）
-```
-
-- 界面里：**设置 → 外观 → 墨水屏阅读**，拨开即可，立刻生效，不用重启。
-- 只是想看一眼：在地址后面加 `?eink=1`（`?eink=0` 临时关掉），不写进设置。
-
-打开后：
+主要特征：
 
 - 顶部导航变成书的页眉，当前章节是实心黑块；
 - 底部多一条**页脚**：`第 01 章 · 复习　第 3 / 12 词　　还剩 9 个　[←][→]`；
@@ -88,17 +82,15 @@ python -m shici --eink         # 每次都用墨水屏模式启动，并且窗�
 ```
 shici/
   web/css/eink.css      新增：整套墨水屏皮肤（约 600 行，注释按「物理特性 → 做法」写）
-  web/js/eink.js        新增：模式开关、翻页（键盘 / 触摸 / 边缘热区）、页脚页码、安卓桥
-  web/index.html        引入 eink.css，并在 <head> 里先挂 data-eink，避免第一帧闪彩色主题
-  web/js/app.js         applySettings() 里接 applyEink()，墨水屏下强制 motion=reduced；轮询降频
+  web/js/eink.js        翻页（键盘 / 触摸 / 边缘热区）、页脚页码、章节切换、安卓桥
+  web/index.html        写死 data-eink="on" / data-motion="reduced"，引入 eink.css
+  web/js/app.js         applySettings() 里接 applyEink()；轮询降频
   web/js/pages/review.js   一屏一页：例句只放一条；←/→ 接成翻页（registerTurn）
-  web/js/pages/settings.js 外观里加「墨水屏阅读」开关；设备列表轮询降频
+  web/js/pages/settings.js 去掉主题 / 暗色 / 动画 / 画面渲染等桌面版设置；设备列表轮询降频
   web/js/pages/stats.js    图表第二个系列改用灰阶（黑白的显示器上两根柱子要能分开）
   web/js/pages/library.js  词库列表 12 条一页（翻页代替滚动）
   web/js/api.js         口令也接受 ?token= / ?t=（自动化截图、把页面直接贴进浏览器时用）
-  core.py               DEFAULTS 增加 "eink": False
-  __main__.py           --eink 启动参数
-  desktop.py            墨水屏下全屏显示、窗口底色纯黑白、最小尺寸放宽、F11 退出全屏
+  web/css/eink.css      唯一外观：纯黑白、1px 细线、衬线标题、44dp 触控区
 android/
   app/src/main/java/com/ldream/wordbook/MainActivity.java
                         沉浸全屏、系统栏临时唤出、纯黑白窗口、保持亮屏、整屏重绘、
@@ -121,7 +113,7 @@ window.ShiciAndroid.refreshScreen();     // 整屏重绘一次（长按留白触
 ```js
 import { applyEink, enterChapter, registerTurn, turn, setFoot, isEink } from "./eink.js";
 
-applyEink(settings);       // 按设置开关模式（app.js 每次保存设置都会调）
+applyEink(settings);       // 应用墨水屏布局（app.js 每次保存设置都会调）
 enterChapter("review");    // 换页之后：页脚换章、内容回顶部
 const off = registerTurn((dir) => { /* dir=1 向后翻 */ return true; });  // 页面接管翻页
 setFoot({ page: "第 3 / 12 词", note: "还剩 9 个" });                     // 页脚右侧那两段
@@ -245,7 +237,9 @@ turn(-1);                  // 手动翻页
 
 - **答案页仍然可能滚动**：一个词有 6 条释义 + 长例句 + 词根时，一屏放不下。本模式的做法是「例句只取一条、释义最多 6 行、优先一屏放下」，放不下时允许滚动（页脚不会跟着滚，仍在屏幕最下方）。
 - **不做 CSS 分栏（column）**：答案区里有输入框（助记）、按钮、可点击的发音图标，多栏切分会把这些交互元素拆到两页之外，风险大于收益。
-- **安卓包已经在真机上跑过**：目标机是 SC801a（Android 8.1、32 位、878MB 内存、720×1280 墨水屏），装 `app-armv7-debug.apk` 后跑通：开模式 → 进复习 → 点边缘翻页 → 评分 → 撤销，全程无崩溃；一屏一卡（`needScroll = 0`）、顶栏 40px、页脚 44px、标签栏在阅读页收起。桌面 / 64 位那条线同样编得过，但没在那么多机型上逐一验。
+- **两个 ABI 都过构建**：`armv7`（32 位老墨水屏机）与 `arm64`（主流设备）各出一个包，均由 GitHub Actions 用 R8 构建。
+  真机验证覆盖 360×640 / 720×1280 的墨水屏：复习出题 → 翻页 → 答案 → 评分，全程无崩溃；
+  一屏一卡（`needScroll = 0`）、顶栏 18px、页脚 44px、底部导航 44px。
 - **单词详情抽屉右下角还有一小块黑**：`.btn.danger` 那块面板底色来自深色 token，虽然已经把 `.drawer` / `.drawer-foot` 刷白，右上角（删除按钮右侧）仍会残留一条。不影响阅读流程，属于待修的小瑕疵。
 - **设置页很长，需要滚**：设置项太多（40 项），一屏放不下。阅读流程里不涉及，暂不做分页。
 - **整屏重绘不是真正的全刷**：设备厂商的 EPD 全刷接口（GC16）普通应用调不到，`refreshScreen()` 只能让 WebView 整块重画。
