@@ -26,25 +26,21 @@
 |---|
 | ![手机今日](screenshots/eink/home-phone.png) |
 
-### 真机：360×640 墨水屏手机（Android 8.1 / 32 位 / 1G 内存）
+### 真机：360×640 墨水屏手机（v1.2.0）
 
-下面这些是**真机截的**（720×1280 物理像素，dpr 2 → 视口 360×640，系统 WebView 是 Chrome 59）：
+下面这些是**真机截的**（720×1280 物理像素，dpr 2 → 视口 360×640，SC801a / Android 8.1 / 32 位）：
 
 | 今日 | 出题 |
 |---|---|
-| ![真机今日](screenshots/eink/device-home-360.png) | ![真机出题](screenshots/eink/device-review-question-360.png) |
+| ![真机今日](screenshots/eink/device-current-home.png) | ![真机出题](screenshots/eink/device-current-review-question.png) |
 
-| 答案（一屏到底，不用滚） | 词库（分段控件不用反白块） |
+| 答案（一屏到底，不用滚） | 词库（等宽按钮） |
 |---|---|
-| ![真机答案](screenshots/eink/device-review-answer-360.png) | ![真机词库](screenshots/eink/device-library-360.png) |
+| ![真机答案](screenshots/eink/device-current-review-answer.png) | ![真机词库](screenshots/eink/device-current-library.png) |
 
-| 筛选下拉（一个墨框 + 分割线） | 设置（开关 / 分段控件 / 试听按钮） |
+| 统计 | 设置 |
 |---|---|
-| ![真机筛选](screenshots/eink/device-library-filter-360.png) | ![真机设置按钮](screenshots/eink/device-settings-buttons-360.png) |
-
-| 设置 | 单词详情抽屉 |
-|---|---|
-| ![真机设置](screenshots/eink/device-settings-360.png) | ![真机抽屉](screenshots/eink/device-word-drawer-360.png) |
+| ![真机统计](screenshots/eink/device-current-stats.png) | ![真机设置](screenshots/eink/device-current-settings.png) |
 
 ---
 

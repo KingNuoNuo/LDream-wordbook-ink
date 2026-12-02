@@ -5,13 +5,19 @@
 **LDream-wordbook-ink**：只面向**安卓墨水屏设备**的背单词应用。纯黑白、零动画、一屏一页、1px 细线、衬线大字，
 按电子纸的刷新特性重新排过版；数据全部存在手机本地，不需要账号，也不需要联网。
 
-![今日](docs/screenshots/eink/device-home-360.png)
+> 以下均为真机实拍（720×1280 @320dpi 墨水屏，v1.2.0），不是模拟器截图。
+
+![今日](docs/screenshots/eink/device-current-home.png)
 
 | 出题 | 答案 |
 |---|---|
-| ![出题](docs/screenshots/eink/device-review-question-360.png) | ![答案](docs/screenshots/eink/device-review-answer-360.png) |
+| ![出题](docs/screenshots/eink/device-current-review-question.png) | ![答案](docs/screenshots/eink/device-current-review-answer.png) |
 
-![词库](docs/screenshots/eink/device-library-360.png)
+| 词库 | 统计 |
+|---|---|
+| ![词库](docs/screenshots/eink/device-current-library.png) | ![统计](docs/screenshots/eink/device-current-stats.png) |
+
+![设置](docs/screenshots/eink/device-current-settings.png)
 
 ## 功能
 
