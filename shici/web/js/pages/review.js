@@ -2,6 +2,7 @@
 import { api, speak } from "../api.js";
 import { h, $, fill, icons, letters, fitTerm, defBlock, exampleEl, wordExtras, toast, fail, ms, wait, EASE, reduced, countUp } from "../ui.js";
 import { app, refreshNav } from "../app.js";
+import { isEink, registerTurn, setFoot } from "../eink.js";
 import * as sfx from "../sfx.js";
 
 const RATES = [
@@ -10,8 +11,18 @@ const RATES = [
   { r: 3, cls: "good", name: "认识" },
 ];
 const norm = (s) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+// 上次复习距离现在的粗略说法（卡正面用）
+const relTime = (ts, now) => {
+  const d = Math.max(0, now - ts);
+  if (d < 60) return "刚刚";
+  if (d < 3600) return `${Math.floor(d / 60)} 分钟前`;
+  if (d < 86400) return `${Math.floor(d / 3600)} 小时前`;
+  return `${Math.floor(d / 86400)} 天前`;
+};
 
 export async function mount(root, query) {
+  // 墨水屏：一屏一页。例句只放一条（多了要滚动，电子纸上滚动就是闪屏），提示改成翻页说法
+  const eink = isEink();
   const mode = ["spell", "practice"].includes(query.mode) ? query.mode : "recall";
   const S = { mode, card: null, counts: null, revealed: false, busy: true, done: false, shownAt: 0, stage: null, spell: null,
               session: { n: 0, right: 0, start: Date.now() }, practice: [], practiceTotal: 0 };
@@ -42,6 +53,7 @@ export async function mount(root, query) {
     const c = S.counts;
     if (mode === "practice") {
       setBar(S.practiceTotal ? S.session.n / S.practiceTotal : 0);
+      if (eink) setFoot({ page: S.practiceTotal ? `第 ${Math.min(S.session.n + 1, S.practiceTotal)} / ${S.practiceTotal} 词` : "", note: "自由练习" });
       return;
     }
     if (!c) return;
@@ -55,6 +67,8 @@ export async function mount(root, query) {
     const all = c.done + c.total;
     setBar(all ? c.done / all : 0);
     undoBtn.style.visibility = S.canUndo ? "visible" : "hidden";
+    // 墨水屏页脚：第几个 / 今天还剩几个
+    if (eink) setFoot({ page: all ? `第 ${c.done + 1} / ${all} 词` : "", note: c.total > 0 ? `还剩 ${c.total} 个` : "今天的词都背完了" });
     refreshNav(c);
   }
 
@@ -106,24 +120,47 @@ export async function mount(root, query) {
       h("h1", { class: "term" + (isLong(card) ? " long" : ""), lang: card.lang }, letters(card.term)),
       h("div", { class: "reading" }, readingText(card),
         h("button", { class: "icon-btn", title: "朗读 (R)", "aria-label": "朗读", html: icons.speaker, onclick: (e) => { e.stopPropagation(); speakCard(); } })));
-    const examples = app.settings.show_examples ? card.examples.slice(0, 2) : [];
+    // 例句默认展示 2 条，多的折进「还有 N 条」（电子纸上以前只给 1 条，现在有折叠就不省了）
+    const exList = app.settings.show_examples ? card.examples : [];
     const extras = wordExtras(card, true);  // 词根、近反义词（设置里打开才有）
     const note = h("textarea", { class: "note-box", placeholder: "写一句帮自己记住它的话…", rows: 2 });
     note.value = card.note || "";
     note.addEventListener("change", () => api("item_update", { id: card.id, note: note.value }).then(() => { card.note = note.value; toast("助记已保存"); }).catch(fail));
     const iv = card.intervals;
+    // 正面信息行：词性 / 上次复习 / 熟词僻义 / 本轮进度 —— 原来整屏居中浪费掉的地方
+    const nowSec = Date.now() / 1000;
+    const posM = (card.definition || "").match(/^\s*([a-z]{1,5}(?:\s*[/&]\s*[a-z]{1,5})*\.)/i);
+    const cnt = S.counts;
+    const sessAll = cnt ? cnt.done + cnt.total : 0;
+    const front = h("div", { class: "rv-front" },
+      h("div", { class: "fr-line" },
+        posM ? h("span", { class: "fr-pos", text: posM[1].replace(/\s+/g, "") }) : null,
+        card.last_review ? h("span", {}, h("b", { text: "上次" }), ` ${relTime(card.last_review, nowSec)}`) : null,
+        card.reps ? h("span", { text: `已复习 ${card.reps} 次` }) : null,
+        card.lapses ? h("span", { text: `遗忘 ${card.lapses} 次` }) : null,
+        !(posM || card.last_review || card.reps || card.lapses) ? h("span", { text: "新词 · 第一次见" }) : null),
+      card.domain ? h("div", { class: "fr-line" }, h("b", { text: "熟词僻义" }), ` ${card.domain}`) : null,
+      sessAll ? h("div", { class: "fr-prog" },
+        h("span", { text: `本轮 ${Math.min(cnt.done + 1, sessAll)} / ${sessAll}` }),
+        h("i", {}, h("em", { style: { transform: `scaleX(${Math.min(1, cnt.done / sessAll)})` } }))) : null);
     const stage = h("div", { class: "rv-stage" },
       h("div", { class: "rv-main", "data-sfx": "none", onclick: () => reveal() },
         word,
+        front,
         h("div", { class: "rv-hint" },
-          h("span", { class: "label", text: "在心里回忆发音和释义" }),
-          h("button", { class: "btn ghost" }, "显示答案", h("kbd", { text: "SPACE" }))),
+          h("span", { class: "label", text: eink ? "在心里回忆发音和释义 · 按 → 翻到答案" : "在心里回忆发音和释义" }),
+          h("button", { class: "btn ghost" }, "显示答案", h("kbd", { text: eink ? "→" : "SPACE" }))),
         h("div", { class: "rv-answer" }, h("div", { class: "rule red" }), defBlock(card.definition, 6, { class: "scroll" }),
           card.auto_def ? h("p", { class: "auto-def", text: "这条中文释义是程序自动匹配的，仅供参考；可在设置里切换成英日释义。" }) : null)),
       h("div", { class: "rv-side" },
         h("div", { class: "slab" }, h("div", { class: "inner" },
           h("div", {}, h("span", { class: "label", text: "EXAMPLES · 例句" }),
-            examples.length ? examples.map((ex) => exampleEl(ex, card.term, card.lang)) : h("div", { class: "ex none", text: "这个词暂时没有例句，可以在词库里自己加。" })),
+            exList.length ? exList.map((ex, i) => { const el = exampleEl(ex, card.term, card.lang); if (i >= 2) el.classList.add("extra"); return el; })
+              : h("div", { class: "ex none", text: "这个词暂时没有例句，可以在词库里自己加。" }),
+            exList.length > 2 ? h("button", { class: "ex-more", type: "button",
+              onclick: (e) => { const side = e.currentTarget.closest(".rv-side"); const open = side.classList.toggle("ex-open");
+                e.currentTarget.textContent = open ? "收起例句 ▴" : `还有 ${exList.length - 2} 条例句 ▾`; } },
+              `还有 ${exList.length - 2} 条例句 ▾`) : null),
           extras ? h("div", {}, h("span", { class: "label", text: "WORD FAMILY · 词根与近反义" }), extras) : null,
           h("div", {}, h("span", { class: "label", text: "MEMO · 助记" }), note),
           h("div", { class: "rv-meta" },
@@ -358,4 +395,23 @@ export async function mount(root, query) {
       await show(r.card);
     }
   } catch (e) { fail(e); }
+
+  // ---------------------------------------------------------------- 墨水屏翻页
+  // 阅读器式的翻页键（← →、实体翻页键、页脚按钮）接在这里：
+  //   → 向后翻：显示答案 → 认识 → 下一张卡；一组背完再按一下回「今日」
+  //   ← 向前翻：撤销上一个（和 Z 一样）
+  let offTurn = null;
+  if (eink) {
+    offTurn = registerTurn((dir) => {
+      if (S.done) { location.hash = "#/home"; return true; }
+      if (S.busy) return true;
+      if (dir > 0) {
+        if (S.spell) enter();
+        else if (!S.revealed) reveal();
+        else rate(3);
+      } else undo();
+      return true;
+    });
+  }
+  return () => { offTurn?.(); };
 }

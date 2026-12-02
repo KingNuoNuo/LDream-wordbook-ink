@@ -3,12 +3,12 @@ plugins {
     id 'com.chaquo.python'
 }
 
-// 版本号跟电脑版一致：从 shici/__init__.py 里读
+// 鐗堟湰鍙疯窡鐢佃剳鐗堜竴鑷达細浠?shici/__init__.py 閲岃
 def pyInit = file("../../shici/__init__.py").text
 def appVersion = (pyInit =~ /__version__ = "([^"]+)"/)[0][1]
 def parts = appVersion.tokenize('.').collect { it as int }
 
-// 发布用的签名：keystore.properties 不进仓库（见 android/README.md）
+// 鍙戝竷鐢ㄧ殑绛惧悕锛歬eystore.properties 涓嶈繘浠撳簱锛堣 android/README.md锛?
 def ksFile = rootProject.file("keystore.properties")
 def ks = new Properties()
 if (ksFile.exists()) ks.load(new FileInputStream(ksFile))
@@ -23,7 +23,23 @@ android {
         targetSdk 35
         versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
         versionName appVersion
-        ndk { abiFilters 'arm64-v8a' }
+        // Python 杩愯鏃剁殑 ABI 鐢变笅闈㈢殑 productFlavors 鍐冲畾锛氫竴鍙版墜鏈哄彧甯﹁蛋瀹冪敤寰椾笂鐨勯偅涓€浠?
+    }
+
+    // 鎸?ABI 鍒嗕袱鏉′骇鍝佺嚎锛圕haquopy 蹇呴』鎸?flavor 鎸囧畾 ABI锛屼笉鑳界敤 splits锛夛細
+    //   armv7 鈫?app-armv7-debug.apk   缁?32 浣嶇殑鑰佸ⅷ姘村睆鎵嬫満锛圓ndroid 8 / 1G 鍐呭瓨 / armeabi-v7a锛?
+    //   arm64 鈫?app-arm64-debug.apk   缁欑幇鍦ㄧ殑涓绘祦鎵嬫満
+    // 涓や釜鍖呭唴瀹逛竴鏍凤紝鍙槸鍚勮嚜鍙甫涓€浠?Python 杩愯鏃讹紝浣撶Н涓嬫潵涓€澶ф埅
+    flavorDimensions "abi"
+    productFlavors {
+        armv7 {
+            dimension "abi"
+            ndk { abiFilters "armeabi-v7a" }
+        }
+        arm64 {
+            dimension "abi"
+            ndk { abiFilters "arm64-v8a" }
+        }
     }
 
     signingConfigs {
@@ -39,7 +55,10 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            // 鎵撴寮忓寘鏃跺帇涓€閬嶏細绫诲悕銆佹病鐢ㄧ殑璧勬簮閮藉幓鎺夈€?G 鍐呭瓨鐨勮€佹満鍣紝dex 灏忎竴鐐瑰惎鍔ㄤ篃蹇竴鐐?
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (ksFile.exists()) signingConfig signingConfigs.release
         }
     }
@@ -49,34 +68,66 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // 词典数据库已经是压缩过的 SQLite，再压缩意义不大，还拖慢首次解压
-    androidResources { noCompress += ['db'] }
+    // 璇嶅吀鏁版嵁搴撳凡缁忔槸鍘嬬缉杩囩殑 SQLite锛屽啀鍘嬬缉鎰忎箟涓嶅ぇ锛岃繕鎷栨參棣栨瑙ｅ帇
 }
 
-// 把电脑版的 Python 代码（界面、词典、复习算法）原样拿来用：编译前同步到 build/pysrc
+// 鎶婄數鑴戠増鐨?Python 浠ｇ爜锛堢晫闈€佽瘝鍏搞€佸涔犵畻娉曪級鍘熸牱鎷挎潵鐢細缂栬瘧鍓嶅悓姝ュ埌 build/pysrc
 def pySrc = layout.buildDirectory.dir("pysrc")
 tasks.register('syncShici', Sync) {
     from("../../shici") {
-        exclude '__pycache__/**', '**/*.pyc', 'desktop.py', '__main__.py'
+        exclude '__pycache__/**', '**/*.pyc', 'desktop.py', '__main__.py', 'data/**', 'web/**'
         into 'shici'
     }
     from("src/main/python")
     into pySrc
 }
-tasks.named('preBuild') { dependsOn 'syncShici' }
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('PythonSources') }.configureEach { dependsOn 'syncShici' }
+
+// 内置词典 / 语音包放进 assets（APK 内 deflate），Java 侧一次性流式复制到 files。
+// 构建档位：默认全量；-Pslim 只带英语（省 21MB）；
+// -Pnoaudio 不带任何内置语音包（再省 59MB），朗读自动走在线缓存 / 系统 TTS。
+def dictNames = ['dict_en.db', 'audio_en.db', 'dict_ja.db', 'audio_ja.db']
+def slimBuild = project.hasProperty('slim')
+def noAudio = project.hasProperty('noaudio')
+def allowedDbs = dictNames.findAll { n ->
+    boolean ja = n in ['dict_ja.db', 'audio_ja.db']
+    boolean audio = n.startsWith('audio_')
+    !(noAudio && audio) && !(slimBuild && ja)
+}
+tasks.register('copyDictAssets', Copy) {
+    // -Pslim 与完整包来回切时，Copy 不会删目标里多余的文件：先清 db 目录
+    doFirst { file('src/main/assets/databases').deleteDir() }
+    from('../../shici/data') {
+        include(allowedDbs)
+        into 'databases'
+    }
+    // 界面文件也要有真实路径：server.py 用 Path.read_bytes() 读静态资源，
+    // 放 app.imy 里读不了。一起复制到 <files>/res/web。
+    from('../../shici/web') { into 'web' }
+    // db 在 APK 里会被 aapt deflate（省 26MB），openFd 拿不到原始长度：
+    // 生成一个 sizes.txt 记录每个 db 的解压后大小，Java 用它判断目标文件是否完整。
+    doLast {
+        def lines = []
+        allowedDbs.each { nm -> def f = file('../../shici/data/' + nm); if (f.exists()) lines << nm + ' ' + f.length() }
+        file('src/main/assets/databases/sizes.txt').text = lines.join('\n') + '\n'
+    }
+    into 'src/main/assets'
+}
+tasks.named('preBuild') { dependsOn 'syncShici', 'copyDictAssets' }
 
 chaquopy {
     defaultConfig {
-        version "3.12"
+        // 要用 3.11 而不是最新的 3.12：Chaquopy 从 Python 3.12 起只提供 64 位运行时，
+        // 32 位的老墨水屏手机（armeabi-v7a）就装不上了。3.11 两个 ABI 都有。
+        // 代码这边不受影响——所有模块都写了 from __future__ import annotations，3.10+ 就够。
+        version "3.11"
         def bp = System.getenv("CHAQUOPY_BUILD_PYTHON")
         if (bp) buildPython bp
         pip {
             install "fsrs>=6.1,<7"
             install "openpyxl>=3.1"
         }
-        // 词典是 SQLite 文件，要有真实路径才能打开：第一次启动时把整个 shici 包解压到手机里
-        extractPackages "shici"
+        // 代码由 AssetFinder 直接从 APK 内的 app.imy 加载；词典由 Java 从 assets 流式复制，不再整包解压。
     }
     sourceSets {
         main {

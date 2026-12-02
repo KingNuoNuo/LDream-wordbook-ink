@@ -9,7 +9,15 @@ from . import DATA_DIR_NAME
 
 
 def resource_dir() -> Path:
-    """随程序分发的只读文件（界面、词典）所在目录，兼容 PyInstaller 打包。"""
+    """随程序分发的只读文件（界面、词典）所在目录，兼容 PyInstaller 打包。
+
+    安卓版把大体积词典从 Python 包里挪到了 assets，由 Java 侧流式复制到
+    <files>/res（见 android_main.py），避免 Chaquopy 首次 import 时把 100MB
+    整包解压。这里用 SHICI_RES 指向那个目录；桌面版不受影响。
+    """
+    override = os.environ.get("SHICI_RES")
+    if override:
+        return Path(override)
     base = getattr(sys, "_MEIPASS", None)
     return Path(base) / "shici" if base else Path(__file__).resolve().parent
 

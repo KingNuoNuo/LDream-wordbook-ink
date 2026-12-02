@@ -1,7 +1,7 @@
 // 设置：学习量、发音、外观、音效、数据（含进度密钥）。
 import { api, speak } from "../api.js";
 import { h, fill, icons, toast, fail, ask, openLayer, gpuRenderer } from "../ui.js";
-import { app, applySettings, refreshNav, isDarkMode } from "../app.js";
+import { app, applySettings, refreshNav } from "../app.js";
 import * as sfx from "../sfx.js";
 import { family } from "../fonts.js";
 import { openLink, openNetdisk, checkUpdate } from "../update.js";
@@ -52,7 +52,6 @@ export async function mount(root) {
   };
   const group = (i, label, ...rows) => h("div", { class: "set-group rise", style: { "--i": i } }, h("span", { class: "label", text: label }), rows);
   const act = (label, fn, cls = "ghost") => h("button", { class: `btn sm ${cls}`, onclick: fn }, label);
-  const isDark = () => isDarkMode(s);
 
   // 音效相关的几行，关闭时变灰
   const sfxRows = [
@@ -84,7 +83,7 @@ export async function mount(root) {
   const fontSelect = (key) => {
     const opt = (value, text) => h("option", { value, text, selected: (s[key] || "") === value ? true : null });
     const sel = h("select", { class: "select", "aria-label": key },
-      opt("", "跟随配色（默认）"),
+      opt("", "跟随默认"),
       h("optgroup", { label: "内置" }, opt("builtin:serif", "衬线 · 思源宋体"), opt("builtin:sans", "无衬线 · Inter / 系统黑体")),
       fontData.user.length ? h("optgroup", { label: "导入的字体" }, fontData.user.map((f) => opt("user:" + f.id, f.name))) : null,
       fontData.system.length ? h("optgroup", { label: "系统字体" }, fontData.system.map((n) => opt("system:" + n, n))) : null);
@@ -175,7 +174,8 @@ export async function mount(root) {
   const pollSync = async () => {
     if (!alive) return;
     if (s.lan_sync) { try { paintPeers(await api("sync_status")); } catch { /* 下次再看 */ } }
-    syncTimer = setTimeout(pollSync, 2000);
+    // 墨水屏下放慢：这个页面上的轮询每轮都会问一次后台，电子纸上还会顺带刷一次屏
+    syncTimer = setTimeout(pollSync, document.documentElement.dataset.eink === "on" ? 8000 : 2000);
   };
 
   root.append(h("div", { class: "page-pad scroll", style: { height: "100%" } }, h("div", { class: "settings" },
@@ -207,11 +207,6 @@ export async function mount(root) {
         flag("show_roots", "词根记忆")),
       row("近义词、反义词", "英语单词显示常用的近义词和反义词（来自维基词典和 WordNet），显示位置同上。", flag("show_related", "近义词、反义词")),
       row("专业领域释义", "显示「[计] 专有权」「[医] …」这类计算机、医学、经济等专业用法。默认不显示。", flag("show_domain", "专业领域释义"))),
-    group(3, "LOOK · 外观",
-      row("主题", "简约白是柔和的白底、圆角卡片和无衬线字体；朱橙是纸白配朱红线条和斜切色块。两种都可以配暗色模式。", seg("palette", [["vermilion", "朱橙"], ["silver", "简约白"]])),
-      row("动画", "觉得动画多或者电脑比较慢，可以减弱。", seg("motion", [["full", "完整"], ["reduced", "减弱"]])),
-      row("暗色模式", "也可以随时点右上角的月亮 / 太阳图标切换。", toggle(isDark, (v) => set({ theme: v ? "dark" : "light" }, true), "暗色模式")),
-      row("跟随系统明暗", "打开后，系统切到深色时自动变暗。", toggle(() => s.theme === "auto", (v) => set({ theme: v ? "auto" : (isDark() ? "dark" : "light") }, true), "跟随系统明暗"))),
     app.info.can_restart && win ? group(3.2, "DISPLAY · 画面渲染",
       row("画面渲染方式",
         "自动：N 卡、A 卡用 OpenGL，其他显卡用 D3D11。如果偶尔整个窗口空白闪一下（开着 Wallpaper Engine 这类动态壁纸时更容易出现），可以手动换另一种试试。改完要重启，重启后会让你确认画面是否正常，不确认 15 秒后自动换回；万一打不开，下次启动也会自动换回。",
@@ -222,7 +217,7 @@ export async function mount(root) {
       row("清晰文字（实验）", "文字边缘发虚、有锯齿时可以试试：改用 ClearType 那样的彩色抗锯齿画字，在缩放 100% 的普通屏幕上小字更清楚。改完要重启；效果不好就关掉。",
         toggle(() => s.lcd_text, async (v) => { await set({ lcd_text: v }, true); askRestart(); }, "清晰文字")),
       row("当前使用", null, gpuName)) : null,
-    group(3.5, "FONT · 字体", fontsBox),
+    group(3, "FONT · 字体", fontsBox),
     group(4, android ? "SOUND · 音效与震动" : "SOUND · 音效",
       row("按键音效", "显示答案、评分、点按钮时给一点声音反馈。", toggle(() => s.sfx, async (v) => { await set({ sfx: v }, true); if (v) sfx.play("good", { force: true }); }, "按键音效")),
       android ? row("震动反馈", "显示答案、评分、点按钮时手机轻轻震一下，用的是手机的震动马达，和按键音效分开设置。忘记、认识、背完一组的震感各不相同。",

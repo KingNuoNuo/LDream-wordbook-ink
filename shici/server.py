@@ -43,6 +43,19 @@ class Server:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _send_file(self, path: Path, ctype: str, cache: str):
+                """静态资源用流式发送：大字体 / legacy.js 不再整文件读进 Python 堆，
+                低内存设备上少一次几百 KB 的峰值分配。"""
+                import shutil
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(path.stat().st_size))
+                self.send_header("Cache-Control", cache)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                with path.open("rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 65536)
+
             def _json(self, code: int, obj):
                 self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
@@ -59,7 +72,7 @@ class Server:
                     if not f:
                         return self._send(404, b"not found", "text/plain")
                     ctype = {".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2"}[f.suffix]
-                    return self._send(200, f.read_bytes(), ctype, "max-age=31536000")
+                    return self._send_file(f, ctype, "max-age=31536000")
                 rel = "index.html" if path in ("/", "") else path.lstrip("/")
                 target = (outer.web / rel).resolve()
                 if outer.web not in target.parents and target != outer.web or not target.is_file():
@@ -67,8 +80,11 @@ class Server:
                 ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
                 if ctype.startswith("text/") or ctype == "application/json":
                     ctype += "; charset=utf-8"
-                cache = "max-age=31536000" if target.suffix == ".woff2" else "no-store"
-                self._send(200, target.read_bytes(), ctype, cache)
+                # 这些都是随 APK 分发的静态文件，运行时不会变：让 WebView 缓存住，
+                # 低内存设备上省掉反复解码/分配；只有 index.html 保持 no-store
+                # （每次启动 token 不同，主文档必须重新取）
+                cache = "no-store" if target.name == "index.html" else "max-age=31536000"
+                self._send_file(target, ctype, cache)
 
             def do_POST(self):
                 if not self._host_ok() or not self.path.startswith("/api/"):

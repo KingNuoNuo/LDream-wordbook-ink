@@ -29,6 +29,11 @@ class Dictionary:
                 # 不用 file: URI，避免路径里有 # ? 或中文用户名时出问题；用 query_only 保证只读
                 con = sqlite3.connect(path, check_same_thread=False)
                 con.execute("PRAGMA query_only=ON")
+                # 低内存设备：4 个只读库长期持有连接，默认每库 2MB 页缓存 + 临时表落内存，
+                # 攒起来就是十几 MB。只读查询只需很小的缓存，临时表放文件更省 RAM。
+                con.execute("PRAGMA cache_size=-512")   # 512KB / 库（默认 -2000 = 2MB）
+                con.execute("PRAGMA temp_store=FILE")
+                con.execute("PRAGMA mmap_size=0")
                 con.row_factory = sqlite3.Row
                 self._db[lang] = con
                 self._cols[lang] = {t: {r[1] for r in con.execute(f"PRAGMA table_info({t})")} for t in ("entries", "sentences")}
@@ -54,6 +59,8 @@ class Dictionary:
             return None
         out = {k: row[k] for k in ("word", "phonetic", "translation", "tags", "rank")}
         out["translation"], out["auto"] = self._gloss(lang, row)
+        # 熟词僻义：带「[计]」「[医]」这类领域标记的释义行，平时被 _gloss 剥掉，复习卡正面单独用
+        out["domain"] = "；".join(l.strip() for l in (row["translation"] or "").split("\n") if DOMAIN_LINE.match(l)) or None
         return out
 
     # ---- 例句里长按查词 ----

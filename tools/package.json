@@ -1,0 +1,1 @@
+{"name":"ldream-wordbook-tools","private":true,"type":"module","description":"构建辅助脚本（只为老 WebView 打包 js，运行时不依赖）","devDependencies":{"esbuild":"^0.28.2"}}

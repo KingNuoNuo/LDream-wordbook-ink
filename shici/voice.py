@@ -32,6 +32,11 @@ class VoiceBank:
             if path.exists():
                 con = sqlite3.connect(path, check_same_thread=False)
                 con.execute("PRAGMA query_only=ON")
+                # 内置语音包每条 30KB 左右，一次只读一条，页缓存给 256KB 足够；
+                # 关掉 mmap 免得 47MB 的大库被整段映射进进程地址空间
+                con.execute("PRAGMA cache_size=-256")
+                con.execute("PRAGMA temp_store=FILE")
+                con.execute("PRAGMA mmap_size=0")
                 self._packs[lang] = con
 
     def pack_langs(self) -> list[str]:

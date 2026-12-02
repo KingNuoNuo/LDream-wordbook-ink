@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-palette="silver" data-motion="full">
+<html lang="zh-CN" data-eink="on" data-motion="reduced">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,6 +7,8 @@
 <link rel="icon" type="image/png" href="img/icon.png">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/phone.css" media="(max-width: 720px)">
+<!-- 只有一套外观：墨水屏版式（纯黑白、零动画、一屏一页），叠在最后覆盖 app.css / phone.css -->
+<link rel="stylesheet" href="css/eink.css">
 </head>
 <body>
 <header class="nav" id="nav">
@@ -15,22 +17,26 @@
     <span class="brand-sub">WORD <i>//</i> ARCHIVE</span>
   </a>
   <nav class="tabs" id="tabs" aria-label="主导航">
-    <a href="#/home" data-tab="home"><b>00</b>今日</a>
-    <a href="#/review" data-tab="review"><b>01</b>复习</a>
-    <a href="#/library" data-tab="library"><b>02</b>词库</a>
-    <a href="#/stats" data-tab="stats"><b>03</b>统计</a>
-    <a href="#/settings" data-tab="settings"><b>04</b>设置</a>
+    <a href="#/home" data-tab="home">今日</a>
+    <a href="#/review" data-tab="review">复习</a>
+    <a href="#/library" data-tab="library">词库</a>
+    <a href="#/stats" data-tab="stats">统计</a>
+    <a href="#/settings" data-tab="settings">设置</a>
     <span class="tab-ink" id="tabInk"></span>
   </nav>
   <div class="nav-meta">
     <span class="nav-date" id="navDate"></span>
     <span class="nav-prog" title="今日进度"><span id="navProgText">0 / 0</span><i><em id="navProgBar"></em></i></span>
-    <button class="icon-btn" id="themeBtn" title="切换暗色 / 亮色" aria-label="切换暗色模式"></button>
   </div>
 </header>
 <main id="view" class="view" tabindex="-1"></main>
 <div id="layer"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <script type="module" src="js/app.js"></script>
+<!-- 老 WebView（Chrome 59，Android 8 的墨水屏手机就是这样）不认 module，也不认 ?. ?? 这些语法：
+     这两个带 nomodule 的普通脚本就是给它准备的降级包。新浏览器会跳过它们，老内核会跳过上面那个 module。
+     改了 js/ 里的代码要跑一次 node tools/build-legacy.mjs 重新生成 legacy.js。 -->
+<script nomodule src="js/legacy-polyfill.js"></script>
+<script nomodule src="js/legacy.js"></script>
 </body>
 </html>

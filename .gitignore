@@ -12,3 +12,10 @@ Thumbs.db
 tools/launcher/*.pdb
 tools/launcher/zig-cache/
 tools/launcher/.zig-cache/
+# 打包降级 js 用的 esbuild（只在开发机上跑，生成物 legacy.js 进仓库）
+tools/node_modules/
+
+# 安卓构建时由 copyDictAssets 从 shici/data 复制来的生成物，不进仓库
+android/app/src/main/assets/databases/
+android/app/src/main/assets/web/
+

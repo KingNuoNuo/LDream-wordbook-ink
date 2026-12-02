@@ -176,7 +176,7 @@ def restart_command() -> tuple[str, list[str], str]:
     return sys.executable, ["-m", "shici", *sys.argv[1:]], str(root)
 
 
-def run(core: Core, server: Server) -> int:
+def run(core: Core, server: Server, eink: bool = False) -> int:
     # 画面设置（渲染方式 + 显卡）。三道保险，保证不会因为这两个设置打不开程序：
     #   1. 每次启动先记下“正在用某个配置启动”，界面真正画出来后由网页报告一声才划掉；
     #      下次启动发现上次没划掉（闪退、卡死、白屏被关掉），说明这个配置在这台电脑上不行，自动换回默认；
@@ -261,15 +261,8 @@ def run(core: Core, server: Server) -> int:
     view = QWebEngineView()
     view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
     view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)  # 按键音效不需要先点一下
-    dark = core.settings.get("theme") == "dark"
-    silver = core.settings.get("palette") == "silver"
-
-    def backdrop(dark: bool, silver: bool):  # 网页还没画出来的地方露出的底色：和当前主题一致，加载、换主题、拉大窗口时都不闪白
-        view.page().setBackgroundColor(QColor(("#0B0B0D" if silver else "#121214") if dark else ("#F5F5F7" if silver else "#F6F5F2")))
-
-    backdrop(dark, silver)
-    voice.look.connect(backdrop)
-    core.look_changed = voice.look.emit
+    # 只有一套外观（纯黑白）：网页还没画出来的地方也铺白纸，加载、拉大窗口时都不闪
+    view.page().setBackgroundColor(QColor("#FFFFFF"))
     win = QMainWindow()
     win.setWindowTitle(APP_NAME)
     win.setWindowIcon(icon)
@@ -278,6 +271,8 @@ def run(core: Core, server: Server) -> int:
     geo = store.value("geometry")
     if not (geo and win.restoreGeometry(geo)):
         win.resize(1360, 860)
+    # 墨水屏设备大多是固定分辨率的小屏（文石 1024×758、Kindle 安卓版 1072×1448 之类），980×660 的下限会把窗口卡住
+    win.setMinimumSize(600, 420)
     # 界面里“导出进度文件”等下载：内置浏览器默认会忽略下载，这里弹出“另存为”窗口让你选位置
     def on_download(req):
         from pathlib import Path
@@ -315,8 +310,13 @@ def run(core: Core, server: Server) -> int:
     voice.restart.connect(restart)
     core.restarter = voice.restart.emit
     view.load(QUrl(server.url))
-    win.show()
+    win.showFullScreen()  # 只有墨水屏这一套版式：整屏一页，没有窗口边框
     view.setFocus()  # 让键盘快捷键一打开就能用，不用先点一下窗口
+    # F11 切换全屏：全屏（尤其墨水屏模式下）没有标题栏，得留一个回到窗口的办法
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    full = QShortcut(QKeySequence("F11"), win)
+    full.activated.connect(lambda: win.showNormal() if win.isFullScreen() else win.showFullScreen())
     QTimer.singleShot(1200, voice.probe)
 
     code = app.exec()

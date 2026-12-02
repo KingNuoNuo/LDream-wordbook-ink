@@ -6,6 +6,9 @@ import { curveChart } from "../charts.js";
 
 const FILTERS = [["all", "全部"], ["new", "未学"], ["learning", "学习中"], ["young", "复习中"], ["mature", "已掌握"], ["suspended", "已搁置"]];
 const PAGE = 60;
+// 一页取多少条：墨水屏上一屏只放得下十几行，60 条要滚三屏（电子纸每滚一下都整屏刷）。
+// 墨水屏模式改成 12 条一页，「再显示 12 个」就是翻页。
+const pageSize = () => (document.documentElement.dataset.eink === "on" ? 12 : PAGE);
 
 export async function mount(root) {
   const S = { q: "", filters: new Set(), source: null, sort: "due", offset: 0, total: 0, now: Date.now() / 1000,
@@ -186,6 +189,10 @@ export async function mount(root) {
   // 手机上搜索框放到最上面（标题下面、添加单词按钮上面）
   if (phone()) {
     root.querySelector(".lib-side > .rise").after(h("div", { class: "lib-search rise", style: { "--i": 1 } }, searchBox));
+    // 词数从被隐藏的表头挪进工具行（不占新的一行）
+    const tools = root.querySelector(".lib-tools");
+    countEl.classList.add("lib-count");
+    tools.prepend(countEl);
     // 当前词书卡片、添加/导入按钮固定在最下面（单词列表在中间单独滚动）
     const acts = root.querySelector(".lib-side .acts");
     acts.classList.remove("rise"); pickEl.classList.remove("rise");
@@ -267,7 +274,8 @@ export async function mount(root) {
 
   async function loadWords(reset) {
     if (reset) { S.offset = 0; wordsEl.scrollTop = 0; }
-    const d = await api("items", { q: S.q, filter: filterParam(), source: S.q && S.scope === "all" ? null : S.source, sort: S.sort, offset: S.offset, limit: PAGE });
+    const n = pageSize();
+    const d = await api("items", { q: S.q, filter: filterParam(), source: S.q && S.scope === "all" ? null : S.source, sort: S.sort, offset: S.offset, limit: n });
     S.total = d.total; S.now = Date.now() / 1000;
     countEl.textContent = `${d.total.toLocaleString("en-US")} WORDS`;
     const rows = d.items.map((it, i) => h("button", { class: "word-row rise" + (S.sel.has(it.id) ? " picked" : ""), "data-id": it.id,
@@ -276,6 +284,11 @@ export async function mount(root) {
       h("span", { class: "s" }, h("i", { class: "dot " + it.status }), STATUS[it.status]),
       h("span", { class: "due", text: it.status === "new" || it.status === "suspended" ? "—" : fmtDue(it.due, S.now) })));
     if (reset) fill(wordsEl, rows); else { $(".more", wordsEl)?.remove(); wordsEl.append(...rows); }
+    // 低内存设备：一直点「再显示 12 个」会把整本词书堆进 DOM（每词 6 个节点 + 监听器）。
+    // 超过 120 行就丢掉最前面的旧行，DOM 节点数封顶；offset 仍按服务端进度走，
+    // 往回翻时重新 loadWords(true) 即可，学习数据一点不丢。
+    const MAX_ROWS = 120, kids = [...wordsEl.querySelectorAll(".word-row")];
+    if (kids.length > MAX_ROWS) kids.slice(0, kids.length - MAX_ROWS).forEach((n) => n.remove());
     S.offset += d.items.length;
     if (S.selecting) paintSel();
     if (!d.total) {
@@ -283,7 +296,7 @@ export async function mount(root) {
         h("p", { text: S.q || S.filters.size ? "换个搜索词或筛选条件试试。" : phone() ? "选一本词书加入学习计划，或者添加、导入自己的词。" : "在左边把一本词书加入计划，或者添加、导入自己的词。" }),
         !S.q && !S.filters.size && phone() ? h("button", { class: "btn sm", style: { "margin-top": "18px" }, onclick: () => openPicker() }, "选择词书") : null));
     } else if (S.offset < d.total) {
-      wordsEl.append(h("button", { class: "btn ghost sm more", onclick: () => loadWords(false) }, `再显示 ${Math.min(PAGE, d.total - S.offset)} 个`));
+      wordsEl.append(h("button", { class: "btn ghost sm more", onclick: () => loadWords(false) }, `再显示 ${Math.min(n, d.total - S.offset)} 个`));
     }
   }
 
@@ -291,7 +304,9 @@ export async function mount(root) {
   const detail = (id) => itemDrawer(id, () => { loadBooks(); loadWords(true); refreshNav(); });
   await reload();
   alignHead();
-  return () => ro.disconnect();
+  // 筛选菜单打开时切页，document 上的 outside 监听会连同整个 mount 作用域一起留下来，
+  // 反复进出词库会累积泄漏。卸载时一并摘掉。
+  return () => { ro.disconnect(); document.removeEventListener("pointerdown", outside, true); };
 }
 
 // ------------------------------------------------------------------ 单词详情

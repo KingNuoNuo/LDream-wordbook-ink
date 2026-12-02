@@ -1,7 +1,8 @@
 // 启动、路由、顶部导航。
 import { api, setVoiceRate } from "./api.js";
 import { applyFonts } from "./fonts.js";
-import { $, $$, h, fail, ms, layerOpen, toast, icons, openLayer, gpuRenderer, closeTopLayer, fitTerms } from "./ui.js";
+import { $, $$, h, fail, ms, layerOpen, toast, openLayer, gpuRenderer, closeTopLayer, fitTerms } from "./ui.js";
+import { applyEink, enterChapter } from "./eink.js";
 import * as sfx from "./sfx.js";
 
 const routes = {
@@ -14,48 +15,18 @@ const routes = {
 
 export const app = { settings: {}, info: {}, keyHandler: null, backHook: null };  // backHook：页面自己处理返回键（比如退出多选）
 
-// 按设置算出应该是亮还是暗。页面上的 data-theme 在换肤动画开始后才改，所以开关的状态要以这里为准
-export const isDarkMode = (s = app.settings) => s.theme === "dark" || (s.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-
+// 只有一套外观：墨水屏版式（纯黑白、零动画、一屏一页）。
+// 没有明暗、配色、动画档位，`<html data-eink="on" data-motion="reduced">` 直接写在 index.html 里，
+// 所以这里不再改 data-theme / data-palette / data-motion，也就没有换肤和换肤动画。
 export function applySettings(s) {
   app.settings = s;
   setVoiceRate(s.voice_rate);
-  const dark = isDarkMode(s);
-  const root = document.documentElement;
-  const theme = dark ? "dark" : "light", palette = s.palette === "silver" ? "silver" : "vermilion";
-  root.dataset.motion = s.motion === "reduced" ? "reduced" : "full";
-  const look = () => {
-    root.dataset.theme = theme; root.dataset.palette = palette;
-    const btn = $("#themeBtn");
-    if (btn) btn.innerHTML = dark ? icons.sun : icons.moon;
-  };
-  // 和「最近一次要求的外观」比，而不是和页面上的 data-theme 比：
-  // 换肤动画要等下一帧截好旧画面才真正改 data-theme，这期间后台的保存结果先回来的话，
-  // 读 data-theme 会以为还没换、再触发一次换肤，把正在播的淡入淡出跳过（看起来就是“有时候没动画、直接闪过去”）
-  const key = theme + "/" + palette;
-  if (key !== wantLook) {
-    wantLook = key; swapLook(look);
-    // 窗口底色跟着换：偶尔有一帧来不及画、或者拉大窗口露出新区域时，露出来的是当前主题的颜色，而不是启动时那个主题的
-    api("look", { dark, palette }).catch(() => {});
-    if (window.ShiciAndroid) requestAnimationFrame(() => setTimeout(() => syncBars(dark), ms(420)));
-  } else if (!swapping) look();
   applyFonts(s, app.info.user_fonts || []);
   sfx.configure(s);
+  applyEink(s);
   app.lookReady = true;
 }
 
-// 安卓版：手机顶部状态栏、底部导航条的颜色跟着顶栏和底部标签栏换
-function cssHex(c) {
-  const m = c.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/) || c.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/);
-  if (!m) return null;
-  const k = c.startsWith("color(") ? 255 : 1;
-  return "#" + m.slice(1, 4).map((v) => Math.round(+v * k).toString(16).padStart(2, "0")).join("");
-}
-function syncBars(dark) {
-  const bg = (sel) => cssHex(getComputedStyle($(sel) || document.body).backgroundColor) || cssHex(getComputedStyle(document.body).backgroundColor);
-  const top = bg(".nav"), bottom = bg("#tabs");
-  if (top && bottom) try { window.ShiciAndroid.setBars(top, bottom, dark); } catch { /* 旧版外壳没有这个方法 */ }
-}
 // 长单词自动缩小到一行：页面里新出现的单词、窗口大小变化时都量一次
 let fitT = 0;
 const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => requestAnimationFrame(() => fitTerms()), 30); };
@@ -70,61 +41,6 @@ window.__shiciBack = () => {
   if (!/^#\/home\b/.test(location.hash) && location.hash) { location.hash = "#/home"; return true; }
   return false;
 };
-
-// 换主题或明暗：整屏一起淡入淡出。
-// 各元素自己的颜色过渡时长不同，背景渐变又没法过渡，直接切会出现导航栏和页面一先一后变色。
-// 这里先关掉所有过渡，让新外观一步到位，再由视图过渡把新旧两张画面整体交叉淡化。
-let swapping = null, wantLook = null;
-function swapLook(change) {
-  const root = document.documentElement;
-  if (!app.lookReady || !document.startViewTransition || root.dataset.motion === "reduced") { change(); return; }
-  swapping?.skipTransition();
-  root.classList.add("look-swap");
-  // 开关单独成层、不参与整屏淡化：它保留自己的滑动和变色动画，看起来和以前一样顺
-  // 旧画面里的开关直接隐藏，新画面是实时的，所以开关自己的过渡照常播放
-  // 只挑完整露在导航栏下方的开关，被导航栏盖住一半的若单独成层会浮到导航栏上面
-  // 手机上底部还有标签栏，滚动区域在标签栏上面就被裁掉了：被裁掉（或被盖住）的开关不能单独成层，否则会浮到标签栏上面
-  const top = document.querySelector(".nav")?.getBoundingClientRect().bottom || 0;
-  const tabsTop = document.querySelector("#tabs")?.getBoundingClientRect().top ?? innerHeight;
-  const bottom = tabsTop > innerHeight / 2 ? Math.min(innerHeight, tabsTop) : innerHeight;
-  const live = [...document.querySelectorAll(".toggle")].filter((el) => {
-    const r = el.getBoundingClientRect();
-    const clip = el.closest(".scroll, .page-pad, .library, .home, .rv-stage, .sheet-body, .drawer")?.getBoundingClientRect();
-    return r.width && r.top >= Math.max(top, clip?.top ?? 0) && r.bottom <= Math.min(bottom, clip?.bottom ?? innerHeight);
-  });
-  const css = document.createElement("style");
-  css.textContent = live.map((el, i) => {
-    el.style.viewTransitionName = "live-toggle-" + i;
-    return `::view-transition-old(live-toggle-${i}){display:none}::view-transition-new(live-toggle-${i}){animation:none}`;
-  }).join("");
-  document.head.append(css);
-  // 新外观如果用到还没载入的字体，等它载入完再开始淡化（最多等 0.4 秒），不然文字会先用别的字体画出来、淡到一半再跳一下
-  const t = (swapping = document.startViewTransition(async () => {
-    change();
-    void document.body.offsetHeight;
-    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 400))]);
-  }));
-  t.finished.finally(() => {
-    live.forEach((el) => (el.style.viewTransitionName = ""));
-    css.remove();
-    if (swapping === t) { swapping = null; root.classList.remove("look-swap"); }
-  });
-}
-
-// 导航栏右上角的暗色开关：在亮色和暗色之间切换，并记住选择
-let themeSeq = 0;
-async function toggleTheme() {
-  const theme = isDarkMode() ? "light" : "dark";  // 以设置为准：动画进行中 data-theme 可能还是旧的
-  const my = ++themeSeq;
-  applySettings({ ...app.settings, theme });
-  document.dispatchEvent(new CustomEvent("shici-settings")); // 设置页的开关立刻跟着动，不等保存完成
-  try {
-    const r = await api("settings_set", { theme });
-    // 连点时，前一次的保存结果可能在后一次点击之后才回来：只认最后一次，不然会先跳回去再跳回来（闪屏）
-    if (my === themeSeq) applySettings(r.settings);
-  } catch (e) { fail(e); }
-  if (my === themeSeq) document.dispatchEvent(new CustomEvent("shici-settings"));
-}
 
 export async function refreshNav(counts) {
   try {
@@ -169,6 +85,8 @@ async function route() {
   const el = h("section", { class: "page" });
   pending = el;
   view.append(el);
+  // 墨水屏：先把页脚换成这一章（页码由页面自己 mount 时填），内容回到顶部
+  enterChapter(name);
   try {
     const mod = await routes[name]();
     const cleanup = await mod.mount(el, Object.fromEntries(new URLSearchParams(query)));
@@ -257,7 +175,8 @@ async function watchSync() {
       syncSeen = Math.max(syncSeen, s.merged_at || 0);
     } catch { /* 下次再看 */ }
   }
-  setTimeout(watchSync, 5000);
+  // 墨水屏设备大多是低功耗芯片：查得太勤每一轮都要唤醒 CPU、还会顺带刷一次屏，间隔放大到 20 秒
+  setTimeout(watchSync, document.documentElement.dataset.eink === "on" ? 20000 : 5000);
 }
 
 async function boot() {
@@ -269,22 +188,21 @@ async function boot() {
     if (app.info.android) document.documentElement.dataset.shell = "android";
     applySettings(app.info.settings);
   } catch (e) { fail(e); }
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applySettings(app.settings));
-  $("#themeBtn").addEventListener("click", toggleTheme);
   addEventListener("hashchange", route);
   addEventListener("resize", () => moveInk((location.hash.match(/^#\/(\w+)/) || [])[1] || "home"));
   if (!/^#\/\w+/.test(location.hash)) history.replaceState(null, "", "#/home");
   document.fonts?.ready.then(() => moveInk((location.hash.match(/^#\/(\w+)/) || [])[1] || "home"));
   route();
-  refreshNav();
+  // 各页 mount 时自己会 refreshNav（home.js:10 / review.js:72 等），
+  // 这里不再额外发一次 home —— 一次 home 会把 400 天 logs 全量读进 Python 堆
   if (app.info.can_restart) {
     // 界面真正画出来了：告诉桌面程序这次的画面设置没问题（没报告就说明闪退或白屏，下次启动会自动换回）
     requestAnimationFrame(() => requestAnimationFrame(() => api("display_ok", { renderer: gpuRenderer().replace(/^未知$/, "") }).catch(() => {})));
   }
   if (app.info.display_reverted) toast("上次的画面设置（渲染方式 / 显卡）没能正常打开程序，已自动换回「自动」。", 7000);
   if (app.info.render_trial) confirmRender();
-  // 内置的四套字体提前载入。朱橙用衬线体、简约白用无衬线体，不提前载入的话，
-  // 每次打开程序后第一次换主题（或第一次遇到日语词）时字体才开始读，文字会先用系统字体画一下再换过来，看起来像闪了一下
+  // 内置的四套字体提前载入：不提前载入的话，每次打开程序后第一次遇到日语词时字体才开始读，
+  // 文字会先用系统字体画一下再换过来，看起来像闪了一下
   setTimeout(() => {
     for (const f of ['700 1em "Shici Serif"', '700 1em "Shici Serif JP"', '500 1em "Shici Sans"', '500 1em "Shici Mono"']) document.fonts.load(f, "词あa").catch(() => {});
   }, 1200);

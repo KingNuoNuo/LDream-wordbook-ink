@@ -237,12 +237,24 @@ def test_review_cap(core):
 
 
 def test_settings_validation_and_persistence(core, tmp_path):
-    s = core.call("settings_set", {"new_per_day": 99999, "retention": 0.5, "theme": "dark", "bogus": 1})["settings"]
-    assert s["new_per_day"] == 500 and s["retention"] == 0.70 and s["theme"] == "dark" and "bogus" not in s
+    s = core.call("settings_set", {"new_per_day": 99999, "retention": 0.5, "bogus": 1})["settings"]
+    assert s["new_per_day"] == 500 and s["retention"] == 0.70 and "bogus" not in s
+    assert "theme" not in s and "palette" not in s and "eink" not in s   # 外观那组设置已经删掉
     with pytest.raises(ApiError):
         core.call("settings_set", {"order": "sideways"})
     again = Core(tmp_path, clock=core.clock)
-    assert again.settings["theme"] == "dark" and again.srs.retention == 0.70
+    assert again.srs.retention == 0.70
+    again.close()
+
+
+def test_appearance_settings_are_gone(core, tmp_path):
+    """外观那组设置（主题 / 配色 / 动画 / 墨水屏开关）已经删除：传进来不报错，也不会留下来。"""
+    s = core.call("settings_set", {"theme": "dark", "palette": "vermilion", "motion": "full", "eink": True})["settings"]
+    for k in ("theme", "palette", "motion", "eink"):
+        assert k not in s
+    again = Core(tmp_path, clock=core.clock)
+    for k in ("theme", "palette", "motion", "eink"):
+        assert k not in again.settings
     again.close()
 
 
@@ -511,7 +523,6 @@ def test_font_import_select_delete(core):
     d = core.call("font_delete", {"id": f["id"]})
     assert d["user"] == [] and d["settings"]["font_title"] == "" and d["settings"]["font_body"] == "system:Yu Gothic UI"
     assert not (core.dir / "fonts" / f["file"]).exists()
-    assert core.settings["palette"] == "silver"                                         # 默认配色是简约白
 
 
 def test_progress_file_roundtrip(core, tmp_path):
@@ -631,10 +642,6 @@ def test_render_setting_and_restart(core):
     core.display_ok = seen.append
     core.api_display_ok({"renderer": "NVIDIA GeForce RTX 4060 Ti"})
     assert seen == ["NVIDIA GeForce RTX 4060 Ti"]
-    looks = []
-    core.look_changed = lambda dark, silver: looks.append((dark, silver))
-    core.api_look({"dark": True, "palette": "silver"})
-    assert looks == [(True, True)]
     assert core.api_restart({}) == {"restarting": False}       # 浏览器里打开时没法自己重启
     calls = []
     core.restarter = lambda: calls.append(1)

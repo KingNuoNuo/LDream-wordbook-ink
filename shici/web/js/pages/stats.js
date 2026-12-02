@@ -1,21 +1,30 @@
 // 统计：连续天数、学习量、保持率、未来到期、单词状态、遗忘曲线。
 import { api } from "../api.js";
 import { h, countUp, pct, bindTips } from "../ui.js";
+import { isEink } from "../eink.js";
 import { barChart, curveChart, heatmap, fmtDate } from "../charts.js";
 
 export async function mount(root) {
   const s = await api("stats");
+  // 墨水屏只有黑白：第二个系列（新词）改用灰色，不然两根柱子一个样
+  const alt = isEink() ? "var(--eink-alt)" : "var(--accent)";
   const st = s.states, learned = st.learning + st.young + st.mature;
-  const tile = (i, label, value, unit, sub, fmt) => {
+  const tile = (i, label, value, unit, sub, fmt, sub2) => {
     const num = h("span", { text: "0" });
     countUp(num, value ?? 0, fmt ? { fmt } : undefined);
     return h("div", { class: "panel tile rise", style: { "--i": i } }, h("span", { class: "label", text: label }),
-      h("span", { class: "num" }, value == null ? "—" : num, unit ? h("small", { text: unit }) : null), h("span", { class: "small mute", text: sub }));
+      h("span", { class: "num" }, value == null ? "—" : num, unit ? h("small", { text: unit }) : null), h("span", { class: "small mute", text: sub }),
+      sub2 ? h("span", { class: "small mute", text: sub2 }) : null);
   };
   const chart = (i, cls, label, title, body, legend) => h("div", { class: `panel chart rise ${cls}`, style: { "--i": i } },
     h("div", { class: "chart-head" }, h("div", {}, h("span", { class: "label", text: label }), h("h3", { class: "h3", text: title })),
       legend ? h("div", { class: "legend" }, legend.map(([name, c]) => h("span", {}, h("i", { style: { "--c": c } }), name))) : null), body);
 
+  // 每张数字卡的对比行：最近 7 天 vs 再往前 7 天（数据都在 daily 里，不用后端加东西）
+  const sum = (arr, k) => arr.reduce((a, d) => a + (d[k] || 0), 0);
+  const last7 = s.daily.slice(-7), prev7 = s.daily.slice(-14, -7);
+  const wkReviews = sum(last7, "review") + sum(last7, "new"), prevReviews = sum(prev7, "review") + sum(prev7, "new");
+  const wkNew = sum(last7, "new");
   const today = s.daily[s.daily.length - 1].date;
   const daily = s.daily.map((d) => ({ label: fmtDate(d.date).replace("月", "/").replace("日", ""), review: d.review, new: d.new,
     tip: `${fmtDate(d.date)}<br>复习 ${d.review} · 新词 ${d.new}` }));
@@ -27,12 +36,12 @@ export async function mount(root) {
   const page = h("div", { class: "page-pad scroll", style: { height: "100%" } },
     h("div", { class: "page-head" }, h("div", { class: "rise" }, h("span", { class: "label", html: "<b>03</b> / STATS<span class=\"sep\">·</span>统计" }), h("h2", { class: "h2", text: "记了多少，忘了多少" }))),
     h("div", { class: "stats-grid" },
-      tile(1, "连续学习", s.streak, "天", `累计学习 ${s.totals.days} 天`),
-      tile(2, "已学单词", learned, "词", `其中 ${st.mature} 个已掌握`),
-      tile(3, "保持率 · 30 天", s.retention.rate == null ? null : s.retention.rate * 100, "%", s.retention.n ? `到期复习 ${s.retention.n} 次里答对的比例` : "复习过到期的词之后才有", (v) => v.toFixed(0)),
-      tile(4, "累计用时", s.totals.hours, "小时", `共 ${s.totals.reviews.toLocaleString("en-US")} 次评分`, (v) => v.toFixed(1)),
+      tile(1, "连续学习", s.streak, "天", `累计学习 ${s.totals.days} 天`, null, `本周评分 ${wkReviews} 次（上周 ${prevReviews}）`),
+      tile(2, "已学单词", learned, "词", `其中 ${st.mature} 个已掌握`, null, `本周新学 +${wkNew} 个`),
+      tile(3, "保持率 · 30 天", s.retention.rate == null ? null : s.retention.rate * 100, "%", s.retention.n ? `到期复习 ${s.retention.n} 次里答对的比例` : "复习过到期的词之后才有", (v) => v.toFixed(0), s.today.accuracy != null ? `今日答对 ${pct(s.today.accuracy)}` : "今天还没有评分"),
+      tile(4, "累计用时", s.totals.hours, "小时", `共 ${s.totals.reviews.toLocaleString("en-US")} 次评分`, (v) => v.toFixed(1), `今日 ${Math.round(s.today.minutes)} 分`),
       chart(5, "span-7", "ACTIVITY · 最近 30 天", "每天背了多少次",
-        barChart(daily, [{ key: "review", color: "var(--ink)" }, { key: "new", color: "var(--accent)" }], { every: 5 }), [["复习", "var(--ink)"], ["新词", "var(--accent)"]]),
+        barChart(daily, [{ key: "review", color: "var(--ink)" }, { key: "new", color: alt }], { every: 5 }), [["复习", "var(--ink)"], ["新词", alt]]),
       chart(6, "span-5", "WORDS · 单词状态", `词库里共 ${(st.total).toLocaleString("en-US")} 个词`,
         h("div", {}, h("div", { class: "statebar" }, states.filter((x) => x[1]).map(([n, v, c]) => h("i", { style: { "--c": c, flex: `${v / total} 0 0` }, "data-tip": `${n}<br>${v} 词` }))),
           h("div", { class: "statelist" }, states.map(([n, v, c]) => h("div", {}, h("i", { style: { "--c": c } }), n, h("span", { class: "num", text: v.toLocaleString("en-US") }))),
@@ -44,7 +53,7 @@ export async function mount(root) {
           )
         )
       ),
-      chart(7, "span-7", "FORECAST · 未来 30 天", "每天有多少词到期", barChart(forecast, [{ key: "count", color: "var(--ink)" }], { every: 5, highlight: 0, height: 268 })),
+      chart(7, "span-7", "FORECAST · 未来 30 天", "每天有多少词到期", barChart(forecast, [{ key: "count", color: "var(--ink)" }], { every: 5, highlight: 0, height: 230 })),
       chart(8, "span-5", "MEMORY · 遗忘曲线", m.curve ? `一半的词能记住 ${m.median_stability < 10 ? m.median_stability.toFixed(1) : Math.round(m.median_stability)} 天以上` : "复习之后，这里会画出你的曲线",
         h("div", {}, curveChart(m.curve || m.example_curve, { retention: m.retention, height: 240, width: 470,
           marks: m.curve ? [{ t: m.median_stability, label: "保持率降到 90%", accent: true }] : [] }),

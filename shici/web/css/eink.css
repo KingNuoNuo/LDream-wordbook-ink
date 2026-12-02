@@ -1,0 +1,1084 @@
+/* 墨水屏阅读（E-INK READING）— 全站唯一的外观
+   ============================================================================
+   参照墨水屏阅读器的版式重构：一屏一页、书页留白、纯黑白、零动画。
+   程序只有这一套皮肤：<html data-eink="on"> 直接写在 index.html 里，没有开关，
+   也没有明暗 / 配色 / 动画档位可调（设置里早就没有「外观」那一组了）。
+   本文件叠在 app.css、phone.css 之后，把它们的颜色、圆角、动画统一改写成电子纸的写法。
+
+   四条硬规则（都来自电子纸的物理特性）：
+     1. 只有纯黑与纯白：没有渐变、阴影、半透明、彩色强调。灰度只用于次要文字。
+     2. 零动画：不做淡入、位移、缩放、呼吸。电子纸每次重绘都有残影，动画等于闪屏。
+     3. 一屏一页：不靠滚动阅读，靠翻页。版心（measure）限制在 34em 左右，行距放宽。
+     4. 用线条和留白区分层级：1px 细线分栏，2px 粗线分章，实心黑块表示选中。
+   ========================================================================== */
+
+:root[data-eink="on"] {
+  /* 纸与墨 */
+  --paper: #FFFFFF; --paper-2: #FFFFFF; --card: #FFFFFF;
+  --ink: #000000; --ink-2: #1A1A1A; --mute: #444444; --faint: #666666;
+  --accent: #000000; --accent-soft: #FFFFFF; --sage: #000000; --bad: #000000;
+  --sage-soft: #FFFFFF; --bad-soft: #FFFFFF;
+  --accent-fill: #000000; --panel-accent: #000000;
+  /* 7 阶灰：电子纸能稳定显示的灰阶就这么几档（白 → 墨黑），中间不再细分。
+     界面里所有「次要 / 弱化 / 图表分档」都只用这五档，避免抖动出的脏灰。 */
+  --g1: #EBEBEB; --g2: #C8C8C8; --g3: #9A9A9A; --g4: #6B6B6B; --g5: #3A3A3A;
+  /* 线：墨水屏上 1px 灰线会看起来很脏，统一用实心黑 */
+  --line: #000000; --line-2: #000000; --dot: transparent;
+  /* 深色区（原来首页右侧、复习页右侧那块）在墨水屏上是大面积黑块，很费刷新：改成白底粗框 */
+  --panel: #FFFFFF; --on-panel: #000000; --on-panel-mute: #444444; --panel-line: #000000;
+  --shadow: none; --float: none; --bg: #FFFFFF; --sheet: #FFFFFF;
+  --switch-on: #000000;
+  --ease: linear; --ease-io: linear;
+
+  /* 版式：书页留白 + 衬线正文 + 宽行距 */
+  --eink-r: 3px;             /* 圆角统一 3dp：手指按下能看出是个块，又不像药丸那样晃眼 */
+  --eink-gutter: clamp(16px, 5vw, 72px);   /* 375/360 宽的手机上约 18px：左右边距 16–20 规格 */
+  --eink-measure: 34em;      /* 版心宽度：一行别超过 34 个汉字宽，眼睛才不累 */
+  --eink-foot: 48px;         /* 页脚（页码 / 翻页）高度：翻页按钮要放得下 44px 的触控区 */
+  --eink-tap: 44px;          /* 最小触控区（dp）：手指点得准，电子纸上也不用反复点 */
+  /* 图表里第二个系列用的灰：黑白屏幕上「复习 / 新词」两根柱子总得有点区别 */
+  --eink-alt: var(--g4);
+  --nav-h: 54px;
+  --sans: "Shici Sans", "Inter", "Noto Sans SC", "Source Han Sans SC", "PingFang SC",
+          "Microsoft YaHei UI", "Microsoft YaHei", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
+  color-scheme: light;
+}
+
+/* ---------- 1. 零动画：电子纸上的淡入 / 位移 / 缩放都等于闪屏 ---------- */
+:root[data-eink="on"] *,
+:root[data-eink="on"] *::before,
+:root[data-eink="on"] *::after {
+  animation: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  /* 圆角统一收到 3dp：直角在触屏上太生硬，药丸/大圆角又和白纸黑框的气质不合 */
+  border-radius: var(--eink-r) !important;
+  will-change: auto !important;
+}
+/* 入场动画原本带 fill-mode: both，直接 animation:none 会让元素停在自然状态（也就是最终状态），这是我们要的 */
+
+/* ---------- 2. 底子 ---------- */
+:root[data-eink="on"] body {
+  background-image: none;
+  font: 400 15px/1.5 var(--sans);
+  -webkit-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+  color: var(--ink);
+  background-color: var(--paper);
+}
+:root[data-eink="on"] ::selection { background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: var(--eink-r) !important; }
+/* 按下反馈：不用涟漪 / 背景高亮（电子纸上那一下灰闪要闪两三次才消），改成「内收 2px 墨框」 */
+:root[data-eink="on"] .btn:active,
+:root[data-eink="on"] .icon-btn:active,
+:root[data-eink="on"] .rate:active,
+:root[data-eink="on"] .seg button:active,
+:root[data-eink="on"] .tabs a:active,
+:root[data-eink="on"] .ef-turn:active,
+:root[data-eink="on"] .toggle:active,
+:root[data-eink="on"] .chip:active,
+:root[data-eink="on"] .peek-chip:active {
+  outline: 2px solid var(--ink); outline-offset: -2px; background: transparent; color: var(--ink);
+}
+:root[data-eink="on"] .tabs a.on:active,
+:root[data-eink="on"] .seg button.on:active,
+:root[data-eink="on"] .rate.picked:active { background: transparent; color: var(--ink); }
+/* 安卓 / 触屏：系统默认的点击高亮和长按放大镜在电子纸上很脏 */
+:root[data-eink="on"] * { -webkit-tap-highlight-color: transparent; }
+/* 滚动条在墨水屏上会一直画在边上：只留很少的痕迹 */
+:root[data-eink="on"] .scroll { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+
+:root[data-eink="on"] .label {
+  font: 600 11px/1.3 var(--mono); letter-spacing: .16em; color: var(--mute); text-transform: uppercase;
+}
+:root[data-eink="on"] .label b { color: var(--ink); }
+:root[data-eink="on"] .label .sep { color: var(--mute); }
+:root[data-eink="on"] .mute { color: var(--mute); }
+
+/* 标题按规格收到 24–28：衬线保留，字号收敛 */
+:root[data-eink="on"] .display {
+  font: 700 28px/1.25 var(--serif); letter-spacing: 0;
+}
+:root[data-eink="on"] .h2 { font: 700 clamp(22px, 2vw, 26px)/1.25 var(--serif); }
+:root[data-eink="on"] .h3 { font: 700 16px/1.35 var(--serif); }
+
+/* 分割线：细线分栏，粗线分章 */
+:root[data-eink="on"] .rule { height: 1px; background: var(--ink); }
+:root[data-eink="on"] .rule.red { height: 2px; background: var(--ink); }
+
+/* ---------- 3. 顶部导航 = 书的页眉 ---------- */
+:root[data-eink="on"] .nav {
+  border-bottom: 2px solid var(--ink);
+  background: var(--paper);
+  padding: 0 var(--eink-gutter);
+}
+:root[data-eink="on"] .brand-cat,
+:root[data-eink="on"] .brand-logo { background: var(--ink); }
+:root[data-eink="on"] .brand:hover .brand-cat,
+:root[data-eink="on"] .brand:hover .brand-logo { transform: none; }
+:root[data-eink="on"] .brand-sub { color: var(--mute); letter-spacing: .18em; }
+:root[data-eink="on"] .brand-sub i { color: var(--ink); }
+
+:root[data-eink="on"] .tabs { gap: 0; height: var(--nav-h); }
+:root[data-eink="on"] .tabs a {
+  padding: 0 16px; font-size: 15px; color: var(--mute);
+  border-right: 1px solid var(--line);
+}
+:root[data-eink="on"] .tabs a:first-child { border-left: 1px solid var(--line); }
+:root[data-eink="on"] .tabs a b { color: var(--mute); font: 500 11px/1 var(--mono); }
+:root[data-eink="on"] .tabs a:hover { color: var(--ink); }
+/* 当前章节：2px 墨框 + 加粗（不用反色块——大面积反白在电子纸上要多刷一遍、留残影；
+   下面评分按钮、开关那种「状态反馈」才用反白）。用 outline 画框，不改变格子的宽度 */
+:root[data-eink="on"] .tabs a.on {
+  outline: 2px solid var(--ink); outline-offset: -2px; color: var(--ink); font-weight: 700;
+}
+:root[data-eink="on"] .tabs a.on b { color: var(--ink); font-weight: 700; }
+:root[data-eink="on"] .tab-ink { display: none; }
+
+:root[data-eink="on"] .nav-meta { color: var(--mute); gap: 14px; font-size: 12px; }
+:root[data-eink="on"] .nav-prog i { width: 64px; height: 1px; background: var(--line); }
+:root[data-eink="on"] .nav-prog em { background: var(--ink); }
+:root[data-eink="on"] .icon-btn {
+  width: var(--eink-tap); height: var(--eink-tap); display: inline-grid; place-items: center;
+  border: 1px solid var(--line); color: var(--ink); flex: none;
+}
+:root[data-eink="on"] .icon-btn:hover { background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .icon-btn svg { width: 17px; height: 17px; }
+
+/* ---------- 4. 正文容器 = 书页 ---------- */
+:root[data-eink="on"] .view { top: var(--nav-h); right: 0; bottom: 0; left: 0; }
+:root[data-eink="on"] body[data-eink-foot="on"] .view { top: var(--nav-h); right: 0; bottom: var(--eink-foot); left: 0; }
+:root[data-eink="on"] .page { transition: none; }
+:root[data-eink="on"] .page-pad { padding: 12px var(--eink-gutter) 16px; }
+/* 版心：所有正文内容限制在 --eink-measure 内并居中，像一本书 */
+:root[data-eink="on"] .page-pad > *,
+:root[data-eink="on"] .settings,
+:root[data-eink="on"] .page-head { max-width: var(--eink-measure); margin-left: auto; margin-right: auto; }
+
+/* ---------- 5. 按钮与控件：方块 + 描边，触控区不小于 44px ---------- */
+:root[data-eink="on"] .btn {
+  height: 44px; padding: 0 16px; border: 2px solid var(--ink); background: transparent; color: var(--ink);
+  font-size: 15px; gap: 8px; min-height: var(--eink-tap);
+}
+:root[data-eink="on"] .btn::after { display: none; }
+:root[data-eink="on"] .btn:hover { transform: none; background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .btn:active { transform: none; }
+:root[data-eink="on"] .btn.ghost { background: transparent; box-shadow: none; border: 1px solid var(--ink); }
+:root[data-eink="on"] .btn.ghost:hover { background: transparent; color: var(--ink); text-decoration: underline; }
+:root[data-eink="on"] .btn kbd,
+:root[data-eink="on"] .rate kbd,
+:root[data-eink="on"] .rv-easy kbd {
+  border: 1px solid currentColor; padding: 3px 5px; font: 500 12px/1 var(--mono); opacity: .7;
+}
+/* 小按钮也要点得准：40px 是鼠标时代的尺寸，手指上不够 */
+:root[data-eink="on"] .btn.sm { height: var(--eink-tap); font-size: 16px; padding: 0 16px; }
+:root[data-eink="on"] .btn[disabled] { opacity: .45; }
+:root[data-eink="on"] .btn:hover .arr { transform: none; }
+:root[data-eink="on"] .link { min-height: var(--eink-tap); padding: 0 4px; font-size: 16px; text-decoration: underline; }
+
+:root[data-eink="on"] .toggle {
+  position: relative; width: 48px; height: 28px; border: 2px solid var(--ink); background: transparent; border-radius: var(--eink-r) !important;
+}
+/* 关：空心方框；开：整块填黑、白块靠右。电子纸上没有颜色，只能靠「实心 / 空心」表达 */
+:root[data-eink="on"] .toggle::after {
+  content: ""; display: none; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px;
+  background: var(--paper); border-radius: 2px !important; box-shadow: none;
+}
+:root[data-eink="on"] .toggle[aria-checked="true"] { background: var(--ink); }
+:root[data-eink="on"] .toggle[aria-checked="true"]::after { display: block; transform: translateX(20px); }
+
+:root[data-eink="on"] .seg { border: 1px solid var(--ink); }
+:root[data-eink="on"] .seg button {
+  border-right: 1px solid var(--line); font-size: 16px; color: var(--mute);
+  min-height: var(--eink-tap); padding: 0 14px;
+}
+:root[data-eink="on"] .seg button:last-child { border-right: 0; }
+:root[data-eink="on"] .seg button.on { background: var(--ink); color: var(--paper); }
+
+:root[data-eink="on"] input[type="range"] { accent-color: var(--ink); }
+:root[data-eink="on"] .select,
+:root[data-eink="on"] select,
+:root[data-eink="on"] textarea,
+:root[data-eink="on"] .big-input,
+:root[data-eink="on"] input[type="text"] {
+  border: 1px solid var(--ink); background: transparent; color: var(--ink); color-scheme: inherit;
+}
+
+/* ---------- 6. 今日（首页）：单栏，像书的扉页 ---------- */
+:root[data-eink="on"] .home {
+  display: block; height: 100%; overflow-y: auto;
+}
+:root[data-eink="on"] .home-main {
+  padding: 12px var(--eink-gutter) 8px; max-width: calc(var(--eink-measure) + 4em); margin: 0 auto;
+}
+:root[data-eink="on"] .home-main .display { margin: 10px 0 8px; font-size: 28px; }
+:root[data-eink="on"] .home-sub { font: 400 15px/1.5 var(--serif); color: var(--ink-2); max-width: 30em; }
+:root[data-eink="on"] .home-queue { gap: 20px; margin: 12px 0 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+:root[data-eink="on"] .home-queue .num { font: 700 32px/1 var(--mono); }
+:root[data-eink="on"] .home-cta { gap: 10px; }
+/* 原来右侧那块深色区：改成一条粗线 + 白底，省刷新 */
+:root[data-eink="on"] .home-dark {
+  margin: 10px auto 8px; max-width: calc(var(--eink-measure) + 4em);
+  border-top: 2px solid var(--ink); padding: 0 var(--eink-gutter);
+}
+:root[data-eink="on"] .home-dark .slab { position: static; top: auto; right: auto; bottom: auto; left: auto; background: none; color: var(--ink); }
+:root[data-eink="on"] .home-dark .inner {
+  position: static; top: auto; right: auto; bottom: auto; left: auto; padding: 12px 0 4px; color: var(--ink); gap: 0;
+}
+:root[data-eink="on"] .home-dark .label { color: var(--mute); }
+:root[data-eink="on"] .home-dark .big { font: 700 clamp(40px, 5vw, 64px)/.95 var(--serif); margin-top: 6px; }
+:root[data-eink="on"] .home-dark .big small { color: var(--mute); font-size: 12px; }
+:root[data-eink="on"] .home-dark .slash { display: none; }
+:root[data-eink="on"] .home-curve { margin-top: 12px; max-width: 640px; }
+/* 曲线图本身用的是 currentColor，别去改它的 stroke/fill：电子纸上照样清楚，改了反而把点画成一团团黑 */
+:root[data-eink="on"] .home-curve svg { color: var(--ink); }
+:root[data-eink="on"] .home-curve .cap { margin-top: 8px; }
+:root[data-eink="on"] .home-strip { gap: 20px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 12px; }
+:root[data-eink="on"] .home-strip .rule { display: none; }
+:root[data-eink="on"] .home-strip .num { font-size: 20px; }
+
+/* 宽屏（平板 / 墨水屏显示器横放）：左右两栏，一屏就是一页，不用滚动 */
+@media (min-width: 1080px) {
+  :root[data-eink="on"] .home {
+    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+    height: 100%; overflow: hidden;
+  }
+  :root[data-eink="on"] .home-main {
+    max-width: none; margin: 0; padding: 36px var(--eink-gutter) 24px;
+    display: flex; flex-direction: column;
+  }
+  :root[data-eink="on"] .home-main .display { margin: 20px 0 16px; font-size: clamp(34px, 3.4vw, 56px); }
+  :root[data-eink="on"] .home-queue { margin: 26px 0 22px; }
+  :root[data-eink="on"] .home-strip { margin-top: auto; }
+  :root[data-eink="on"] .home-dark {
+    margin: 0; max-width: none; border-top: 0; border-left: 1px solid var(--ink);
+    padding: 36px var(--eink-gutter) 24px; display: flex;
+  }
+  :root[data-eink="on"] .home-dark .slab { flex: 1; display: flex; min-width: 0; }
+  :root[data-eink="on"] .home-dark .inner { flex: 1; display: flex; flex-direction: column; padding: 0; justify-content: center; min-width: 0; }
+  :root[data-eink="on"] .home-curve { min-width: 0; }
+  :root[data-eink="on"] .home-curve { margin-top: 44px; max-width: none; width: 100%; }
+  /* svg 只有 viewBox 没有宽：会按内禀尺寸（555px）把右栏撑破，必须显式交给容器宽 */
+  :root[data-eink="on"] .home-curve svg { width: 100%; max-height: 240px; display: block; }
+}
+
+/* ---------- 7. 复习：一屏一页 ---------- */
+:root[data-eink="on"] .review { height: 100%; }
+:root[data-eink="on"] .rv-top {
+  padding: 14px var(--eink-gutter) 12px; border-bottom: 1px solid var(--line);
+  justify-content: flex-start; gap: 20px; flex-wrap: wrap;
+}
+:root[data-eink="on"] .rv-counts { gap: 20px; margin-left: auto; }
+:root[data-eink="on"] .rv-counts span { gap: 6px; }
+:root[data-eink="on"] .rv-counts .num { font-size: 15px; }
+:root[data-eink="on"] .rv-counts .num.bump { color: var(--ink); }
+:root[data-eink="on"] .rv-bar { order: 0; flex: 0 0 110px; height: 8px; margin: 0; border: 1px solid var(--ink); background: transparent; }
+:root[data-eink="on"] .rv-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; }
+
+/* 舞台：不再用 absolute 叠层，改成正常文档流 —— 一页内容从上到下排 */
+:root[data-eink="on"] .rv-host { position: relative; }
+:root[data-eink="on"] .rv-stage {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: block; overflow-y: auto; padding-bottom: 16px;
+}
+:root[data-eink="on"] .rv-main {
+  position: static; top: auto; right: auto; bottom: auto; left: auto; display: flex; flex-direction: column;
+  padding: 0 var(--eink-gutter); max-width: calc(var(--eink-measure) + 4em); margin: 0 auto;
+}
+/* 出题页：不再整屏居中摊满（原 min-height:100% + center 在 360×640 上浪费上下各 ~250px）。
+   单词块自身居中，但整卡按内容自然流排，上下留白各 ≤48px，腾出的地方放词性 / 上次复习 / 熟词僻义 / 本轮进度 */
+:root[data-eink="on"] .rv-stage:not(.revealed) .rv-main {
+  align-items: center; text-align: center; padding-top: 28px; padding-bottom: 40px;
+}
+:root[data-eink="on"] .rv-stage.revealed .rv-main {
+  align-items: flex-start; justify-content: flex-start; padding-top: 8px; padding-bottom: 0;
+  /* phone.css 会把答案态的 rv-main 限高 46% 并给它自己的滚动条：电子纸上多一层滚动就多一次闪屏，
+     这里收回成普通块级，整页只留 .rv-stage 一个滚动容器 */
+  max-height: none; overflow-y: visible;
+}
+:root[data-eink="on"] .rv-stage.out .rv-main { opacity: 1; transform: none; }
+
+:root[data-eink="on"] .rv-word { align-items: center; text-align: center; will-change: auto; }
+:root[data-eink="on"] .rv-stage.revealed .rv-word { align-items: flex-start; text-align: left; }
+/* 单词：字号比原来收敛一些（电子纸上超大字边缘发毛），下伸笔画留出位置 */
+:root[data-eink="on"] .term {
+  font: 700 clamp(40px, 6.4vw, 92px)/1.12 var(--serif); letter-spacing: 0; margin: 10px 0 2px;
+}
+:root[data-eink="on"] .term[lang="ja"] { font-family: var(--serif-ja); font-size: clamp(40px, 5.8vw, 84px); }
+:root[data-eink="on"] .term.long { font-size: clamp(32px, 4.4vw, 66px); }
+:root[data-eink="on"] .rv-stage.revealed .term { font-size: clamp(34px, 4.4vw, 62px); margin: 10px 0 2px; }
+:root[data-eink="on"] .rv-stage.revealed .term.long { font-size: clamp(26px, 3.2vw, 44px); }
+:root[data-eink="on"] .term .ch i { display: inline; }
+:root[data-eink="on"] .reading { font: 400 15px/1.5 var(--sans); color: var(--mute); letter-spacing: .06em; }
+:root[data-eink="on"] .rv-word .icon-btn { border-color: var(--line); margin-left: 8px; }
+
+:root[data-eink="on"] .rv-hint { margin-top: 16px; gap: 10px; }
+:root[data-eink="on"] .rv-hint .label { color: var(--mute); animation: none; }
+:root[data-eink="on"] .rv-hint .btn { border-width: 2px; }
+
+/* 答案：释义按正文规格 16px/1.5，像词典内页 */
+:root[data-eink="on"] .rv-answer { margin-top: 8px; width: 100%; }
+:root[data-eink="on"] .rv-answer .rule { width: 40px; margin-bottom: 10px; }
+:root[data-eink="on"] .defs {
+  gap: 8px; max-height: none; min-height: 0;
+  font: 400 16px/1.5 var(--serif);
+}
+:root[data-eink="on"] .defs .def { grid-template-columns: 3.2em 1fr; gap: 8px; }
+:root[data-eink="on"] .defs .pos { font: 600 11px/1.9 var(--mono); color: var(--mute); letter-spacing: .04em; }
+:root[data-eink="on"] .auto-def { font-size: 13px; line-height: 1.5; color: var(--mute); border-left: 1px solid var(--line); padding-left: 10px; }
+
+/* 右侧那栏（例句 / 词根 / 助记 / 记忆状态）在墨水屏上改为正文下方的一整块 */
+:root[data-eink="on"] .rv-side {
+  position: static; width: auto; pointer-events: auto;
+  display: block; flex: none; min-height: 0;
+  margin: 10px auto 0; max-width: calc(var(--eink-measure) + 4em); padding: 0 var(--eink-gutter);
+  border-top: 1px solid var(--line); padding-top: 8px;
+}
+/* 出题页不该看到答案：右侧栏（例句 / 助记 / 记忆状态）在翻开前收起，翻了答案才出现 */
+:root[data-eink="on"] .rv-stage:not(.revealed) .rv-side { display: none; }
+/* phone.css 给 slab / inner 各留了一个 overflow-y:auto 的夹层，同样收掉，别在页面里套滚动条 */
+:root[data-eink="on"] .rv-side .slab {
+  position: static; top: auto; right: auto; bottom: auto; left: auto; background: none; color: var(--ink); clip-path: none !important;
+  overflow: visible; flex: none; min-height: 0;
+}
+:root[data-eink="on"] .rv-side .slash { display: none; }
+:root[data-eink="on"] .rv-side .inner {
+  position: static; top: auto; right: auto; bottom: auto; left: auto; padding: 0; color: var(--ink); opacity: 1; gap: 14px;
+  overflow-y: visible; flex: none; min-height: 0;
+}
+:root[data-eink="on"] .rv-side .label { color: var(--mute); margin-bottom: 6px; }
+:root[data-eink="on"] .rv-side .ex { border-left: 2px solid var(--ink); padding-left: 12px; margin-bottom: 10px; }
+:root[data-eink="on"] .rv-side .ex p:first-child { font: 400 16px/1.55 var(--serif); }
+:root[data-eink="on"] .rv-side .ex p:first-child mark { background: none; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+:root[data-eink="on"] .rv-side .ex p + p { font-size: 14px; line-height: 1.5; color: var(--mute); }
+:root[data-eink="on"] .rv-side .ex .ex-say { border: 1px solid var(--line); color: var(--ink); }
+:root[data-eink="on"] .rv-meta { border-top: 1px solid var(--line); gap: 20px; padding-top: 10px; }
+:root[data-eink="on"] .rv-meta .num { font-size: 16px; }
+:root[data-eink="on"] .note-box { min-height: 44px; }
+:root[data-eink="on"] .wx-k, :root[data-eink="on"] .wx-plus, :root[data-eink="on"] .wx-parts i,
+:root[data-eink="on"] .wx-w i { color: var(--mute); }
+:root[data-eink="on"] .wx-part b, :root[data-eink="on"] .wx-w b { color: var(--ink); }
+:root[data-eink="on"] .wx-part.k-r b { color: var(--ink); text-decoration: underline; }
+
+/* 评分：三个等宽方块，选中即时反色。原版按钮上那条彩色细线去掉 */
+:root[data-eink="on"] .rv-actions {
+  position: static; left: auto; bottom: auto; width: auto;
+  display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  margin: 8px auto 0; max-width: calc(var(--eink-measure) + 4em); padding: 0 var(--eink-gutter);
+}
+:root[data-eink="on"] .rv-stage:not(.revealed) .rv-actions { display: none !important; }
+:root[data-eink="on"] .rate {
+  padding: 14px 16px; background: transparent; border: 2px solid var(--ink); color: var(--ink); gap: 8px;
+  justify-content: flex-start;
+}
+:root[data-eink="on"] .rate::before { display: none; }
+:root[data-eink="on"] .rate:hover { transform: none; border-color: var(--ink); background: var(--paper-2); }
+:root[data-eink="on"] .rate:active { transform: none; }
+:root[data-eink="on"] .rate .name { font: 700 18px/1.2 var(--serif); }
+:root[data-eink="on"] .rate .iv { color: var(--mute); }
+:root[data-eink="on"] .rate.picked { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+:root[data-eink="on"] .rate.picked .iv,
+:root[data-eink="on"] .rate.picked kbd { color: var(--paper); border-color: var(--paper); }
+/* 长按「认识」变成「熟识」的中间态：用虚线框表示，不动画 */
+:root[data-eink="on"] .rate.hold { border-style: dashed; }
+:root[data-eink="on"] .rv-easy {
+  position: static; left: auto; bottom: auto; display: block !important;
+  margin: 14px auto 32px; max-width: calc(var(--eink-measure) + 4em);
+  padding: 0 var(--eink-gutter); font-size: 14px; color: var(--mute); text-align: left;
+}
+:root[data-eink="on"] .rv-stage:not(.revealed) .rv-easy { display: none !important; }
+:root[data-eink="on"] .rv-easy:hover { color: var(--ink); text-decoration: underline; }
+
+/* 拼写模式 */
+:root[data-eink="on"] .spell { width: 100%; max-width: 30em; }
+:root[data-eink="on"] .spell .prompt { font: 400 16px/1.5 var(--serif); }
+:root[data-eink="on"] .spell input {
+  border: 0; border-bottom: 2px solid var(--ink); background: transparent;
+  font: 700 clamp(28px, 4vw, 40px)/1.3 var(--serif); padding: 4px 2px; letter-spacing: .04em;
+}
+:root[data-eink="on"] .spell .verdict .truth { font-size: 22px; }
+:root[data-eink="on"] .spell .verdict .truth u { text-decoration-thickness: 2px; text-underline-offset: 4px; }
+:root[data-eink="on"] .spell.bad .verdict .label,
+:root[data-eink="on"] .spell.ok .verdict .label { color: var(--ink); }
+:root[data-eink="on"] .spell .tools { gap: 10px; flex-wrap: wrap; }
+
+/* 一组背完 */
+:root[data-eink="on"] .done .display { font-size: 28px; }
+:root[data-eink="on"] .done-stats { border-top: 1px solid var(--line); padding-top: 10px; gap: 24px; }
+:root[data-eink="on"] .done-stats .num { font-size: 20px; }
+
+/* ---------- 8. 词库 / 统计 / 设置：目录与内页 ---------- */
+:root[data-eink="on"] .page-head { padding-bottom: 10px; }
+:root[data-eink="on"] .page-head h2 { margin-top: 6px; }
+
+/* 统计：四张数字卡改成 2×2，图各占一整行（12 栏排版在书页版心里会把字挤断） */
+:root[data-eink="on"] .stats-grid {
+  max-width: 56em; margin: 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+:root[data-eink="on"] .stats-grid .tile { grid-column: auto; padding: 12px 14px; }
+:root[data-eink="on"] .stats-grid .chart,
+:root[data-eink="on"] .stats-grid .span-12,
+:root[data-eink="on"] .stats-grid .span-7,
+:root[data-eink="on"] .stats-grid .span-6,
+:root[data-eink="on"] .stats-grid .span-5 { grid-column: 1 / -1; }
+:root[data-eink="on"] .tile .num { font-size: clamp(32px, 2.6vw, 40px); }
+:root[data-eink="on"] .chart { padding: 12px 14px; }
+:root[data-eink="on"] .chart svg text { fill: var(--mute); font-size: 11px; }
+:root[data-eink="on"] .chart-head .h3 { font-size: 17px; }
+/* 数据可视化是唯一的例外：用 7 阶灰里的 4 档区分区块，电子纸照样能显示灰 */
+:root[data-eink="on"] .statebar i:nth-child(1),
+:root[data-eink="on"] .statelist div:nth-child(1) i { background: var(--g1); }
+:root[data-eink="on"] .statebar i:nth-child(2),
+:root[data-eink="on"] .statelist div:nth-child(2) i { background: var(--g2); }
+:root[data-eink="on"] .statebar i:nth-child(3),
+:root[data-eink="on"] .statelist div:nth-child(3) i { background: var(--g4); }
+:root[data-eink="on"] .statebar i:nth-child(4),
+:root[data-eink="on"] .statelist div:nth-child(4) i { background: var(--ink); }
+:root[data-eink="on"] .heat i { border: 1px solid var(--g2); background: transparent; }
+:root[data-eink="on"] .heat i[data-l="1"] { background: var(--g1); }
+:root[data-eink="on"] .heat i[data-l="2"] { background: var(--g2); }
+:root[data-eink="on"] .heat i[data-l="3"] { background: var(--g4); }
+:root[data-eink="on"] .heat i[data-l="4"] { background: var(--ink); }
+:root[data-eink="on"] .heat i.pad { background: transparent; border-color: transparent; }
+:root[data-eink="on"] .heat i.today { outline: 2px solid var(--ink); outline-offset: -2px; }
+:root[data-eink="on"] .statelist div { font-size: 15px; }
+
+:root[data-eink="on"] .set-group { border-top: 1px solid var(--line); padding: 16px 0 4px; margin-top: 14px; }
+:root[data-eink="on"] .set-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+:root[data-eink="on"] .set-row .txt b { font: 700 16px/1.4 var(--serif); }
+:root[data-eink="on"] .set-row .txt span { font-size: 13.5px; line-height: 1.5; color: var(--mute); }
+:root[data-eink="on"] .set-row.off { opacity: .5; }
+:root[data-eink="on"] .set-row .ctl { min-width: 0; }
+
+:root[data-eink="on"] .ghost-row,
+:root[data-eink="on"] .lib-row,
+:root[data-eink="on"] .word-row { border-bottom: 1px solid var(--line); min-height: var(--eink-tap); }
+/* 列表行、词书行都是要手指点的：一行至少 44px 高，不然在小屏上要瞄准 */
+:root[data-eink="on"] .books a,
+:root[data-eink="on"] .book-row,
+:root[data-eink="on"] .book-pick,
+:root[data-eink="on"] .peek-chip,
+:root[data-eink="on"] .chip { min-height: var(--eink-tap); display: inline-flex; align-items: center; }
+:root[data-eink="on"] .card,
+:root[data-eink="on"] .panel,
+:root[data-eink="on"] .stat-card { border: 1px solid var(--ink); background: transparent; box-shadow: none; }
+
+/* ---------- 9. 浮层：抽屉 / 弹窗也去动画 ---------- */
+/* 弹层遮罩：不半透明。电子纸上「透过遮罩看见下面的字」会变成两层都糊，直接铺一张纸 */
+:root[data-eink="on"] .scrim { background: var(--paper); opacity: 1; }
+:root[data-eink="on"] .modal,
+:root[data-eink="on"] .drawer,
+:root[data-eink="on"] .sheet,
+:root[data-eink="on"] .peek {
+  border: 2px solid var(--ink); background: var(--paper); color: var(--ink); box-shadow: none;
+}
+:root[data-eink="on"] .peek::after { display: none; }
+:root[data-eink="on"] .peek-mark { background: var(--ink); box-shadow: none; }
+:root[data-eink="on"] .peek-chip { border: 1px solid var(--ink); border-radius: var(--eink-r) !important; }
+:root[data-eink="on"] .peek-chip.on { background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .toast {
+  border: 2px solid var(--ink); background: var(--paper); color: var(--ink); box-shadow: none; border-radius: var(--eink-r) !important;
+}
+:root[data-eink="on"] .tip { border: 1px solid var(--ink); background: var(--paper); color: var(--ink); box-shadow: none; }
+
+/* ---------- 10. 页脚：页码 + 翻页（像阅读器的底部状态栏） ---------- */
+.eink-foot {
+  position: fixed; left: 0; right: 0; bottom: 0; height: var(--eink-foot); z-index: 30;
+  display: none; align-items: center; gap: 16px; padding: 0 var(--eink-gutter);
+  border-top: 1px solid var(--ink); background: var(--paper); color: var(--ink);
+  font: 500 12px/1 var(--mono); letter-spacing: .12em;
+}
+:root[data-eink="on"] .eink-foot { display: flex; }
+/* 翻页键是纯阅读界面上最常点的东西：给它完整的 44px 触控区，而不是两个小三角 */
+.eink-foot .ef-turn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--eink-tap); height: calc(var(--eink-foot) - 2px);
+  border: 1px solid var(--ink); background: transparent; color: var(--ink);
+  font: 600 16px/1 var(--mono); cursor: pointer; flex: none;
+}
+.eink-foot .ef-turn:hover { background: var(--ink); color: var(--paper); }
+.eink-foot .ef-turn[disabled] { opacity: .3; cursor: default; }
+.eink-foot .ef-turn[disabled]:hover { background: transparent; color: var(--ink); }
+.eink-foot .ef-spacer { flex: 1; }
+.eink-foot .ef-chapter { color: var(--mute); }
+.eink-foot .ef-page { color: var(--ink); font-variant-numeric: tabular-nums; }
+.eink-foot .ef-note { color: var(--mute); max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+  /* ---- 底部：阅读时只剩页脚，其他章节只剩标签栏（两条一起占 98px，不如都给正文） ---- */
+  :root[data-eink="on"] .eink-foot { bottom: 0; padding: 0 var(--eink-gutter); }
+  :root[data-eink="on"] .eink-foot > * + * { margin-left: 10px; }
+  :root[data-eink="on"] .eink-foot .ef-chapter,
+  :root[data-eink="on"] .eink-foot .ef-note { display: none; }
+  :root[data-eink="on"] .eink-foot .ef-page { font-size: 12.5px; white-space: nowrap; margin: 0 auto; }
+  :root[data-eink="on"] .eink-foot .ef-turn { width: var(--eink-tap); height: calc(var(--eink-foot) - 2px); }
+
+  :root[data-eink="on"] body[data-chapter="review"] .tabs { display: none !important; }
+  :root[data-eink="on"] body[data-chapter="review"][data-eink-foot="on"] .view {
+    top: var(--nav-h) !important; right: 0 !important; bottom: var(--eink-foot) !important; left: 0 !important;
+  }
+  :root[data-eink="on"] body:not([data-chapter="review"]) .eink-foot { display: none !important; }
+  :root[data-eink="on"] body:not([data-chapter="review"])[data-eink-foot="on"] .view {
+    top: var(--nav-h) !important; left: 0 !important; right: 0 !important; bottom: var(--tab-h) !important;
+  }
+
+  /* —— 修复：这一段原本想只在窄屏生效，但漏了 @media 包裹（还多一个右括号），
+        导致 hide home-strip、seg 缩排等规则在桌面也生效。现在正式装进 720 断，
+        页脚/章节切换逻辑仍留在全局（桌面复习页同样要用页脚） —— */
+  @media (max-width: 720px) {
+  :root[data-eink="on"] .tabs {
+    background: var(--paper); border-top: 1px solid var(--ink);
+    height: var(--tab-h);
+  }
+  :root[data-eink="on"] .tabs a { padding: 0; font-size: 13px; border: 0; }
+  :root[data-eink="on"] .tabs a + a { border-left: 1px solid var(--line); }
+  /* 当前页用墨框，不用反白块（反白在电子纸上要多刷一次） */
+  :root[data-eink="on"] .tabs a.on { background: transparent; color: var(--ink); outline: 2px solid var(--ink); outline-offset: -2px; }
+  :root[data-eink="on"] .tabs a b { display: block; font-size: 10px; line-height: 1.4; color: var(--mute); }
+
+  /* ---- 复习页顶条：进度条并进顶栏了，这一行只放三个计数 + 撤销 + 退出 ---- */
+  :root[data-eink="on"] .rv-top {
+    height: 44px; padding: 0 var(--eink-gutter); flex-wrap: nowrap;
+    justify-content: space-between; align-items: center;
+  }
+  :root[data-eink="on"] .rv-top > .label { display: none; }
+  :root[data-eink="on"] .rv-bar { display: none; }
+  :root[data-eink="on"] .rv-counts { margin-left: 0; }
+  :root[data-eink="on"] .rv-counts > * + * { margin-left: 12px; }
+  :root[data-eink="on"] .rv-counts > span > * + * { margin-left: 5px; }
+  :root[data-eink="on"] .rv-counts .label { font-size: 10px; letter-spacing: .06em; }
+  :root[data-eink="on"] .rv-counts .num { font-size: 15px; }
+  :root[data-eink="on"] .rv-counts .icon-btn { width: 40px; height: 36px; }
+
+  /* ---- 正文：字号、行距、间距按 360px 宽重排（压缩后的基础值见上文全局段，这里只留窄屏独有的） ---- */
+  :root[data-eink="on"] .rv-tag { font-size: 10.5px; letter-spacing: .1em; margin-bottom: 2px; }
+  :root[data-eink="on"] .term { font-size: 40px; line-height: 1.15; margin: 4px 0 2px; }
+  :root[data-eink="on"] .term.long { font-size: 26px; }
+  :root[data-eink="on"] .rv-stage.revealed .term { font-size: 26px; margin: 2px 0 0; }
+  :root[data-eink="on"] .rv-stage.revealed .term.long { font-size: 22px; }
+  :root[data-eink="on"] .reading { font-size: 15px; min-height: 24px; }
+  :root[data-eink="on"] .rv-word .icon-btn { width: 40px; height: 40px; }
+  :root[data-eink="on"] .rv-hint > * + * { margin-left: 12px; }
+  :root[data-eink="on"] .rv-hint .btn { min-height: var(--eink-tap); font-size: 16px; }
+
+  :root[data-eink="on"] .rv-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
+  :root[data-eink="on"] .rv-actions .rate + .rate { margin-left: 8px; }
+  /* 三颗评分按钮排成一行：竖着堆要 160px，横排 48px，一屏才装得下（触控区仍 ≥44px） */
+  :root[data-eink="on"] .rate {
+    flex-direction: row; align-items: center; justify-content: center;
+    min-height: 48px; padding: 0 8px;
+  }
+  :root[data-eink="on"] .rate .name { font-size: 16px; }
+  :root[data-eink="on"] .rate .iv,
+  :root[data-eink="on"] .rate kbd { display: none; }
+  :root[data-eink="on"] .rv-easy { margin: 0; font-size: 12px; }
+  /* 360×640 上这一行提示会把「认识」挤到页脚底下；长按「认识」= 太简单的功能还在，提示就先不占地方 */
+  :root[data-eink="on"] .rv-easy { display: none !important; }
+  /* 小小的屏幕放不下全部信息：复习次数、机翻提示先让位，保证「单词 → 释义 → 例句 → 评分」一屏到底。
+     phone.css 里这两块带 !important，这里也得带 */
+  :root[data-eink="on"] .rv-side .rv-meta,
+  :root[data-eink="on"] .rv-meta,
+  :root[data-eink="on"] .rv-answer .auto-def { display: none !important; }
+
+  /* ---- 首页 / 词库 / 统计 / 设置：窄屏独有的取舍（压缩后的基础值在全局段） ---- */
+  :root[data-eink="on"] .home-queue > * + * { margin-left: 12px; }
+  /* 首页一屏放得下：底部那排「已学 / 已掌握 / 保持率 / 今日用时」统计页里有完整版，
+     这里先让位给大标题和连续学习那块（360×640 上不放它要滚半屏） */
+  :root[data-eink="on"] .home-strip { display: none !important; }
+  :root[data-eink="on"] .home-dark .big { font-size: 40px; }
+
+  /* 分段控件（到期 / 字母 / 最近添加、状态筛选）：原版是「深色底 + 反白选中块」，
+     在电子纸上等于把半块屏幕刷黑。改成白底 + 细框，选中态用 2px 墨框 + 加粗 */
+  :root[data-eink="on"] .seg {
+    background: var(--paper); border: 1px solid var(--ink); padding: 0; border-radius: var(--eink-r);
+  }
+  :root[data-eink="on"] .seg button {
+    color: var(--mute); background: transparent; box-shadow: none;
+    padding: 9px 10px; font-size: 13px; border-radius: var(--eink-r);
+  }
+  :root[data-eink="on"] .seg button.on {
+    color: var(--ink); background: transparent; box-shadow: none; font-weight: 700;
+    outline: 2px solid var(--ink); outline-offset: -2px;
+  }
+  :root[data-eink="on"] .seg button + button { border-left: 1px solid var(--line); }
+  /* 词库列表底部留白：收窄后的底栏（词书一行 44 + 内边距 ≈ 62px）+ 16px 呼吸 */
+  :root[data-eink="on"] .words { padding-bottom: 80px; }
+}
+
+/* 抽屉 / 弹层一律纯白纸：面板底色用的是深色 token，电子纸上会在按钮旁边留一块黑 */
+:root[data-eink="on"] .drawer,
+:root[data-eink="on"] .drawer-foot,
+:root[data-eink="on"] .sheet,
+:root[data-eink="on"] .modal { background: var(--paper); }
+:root[data-eink="on"] .drawer-foot { border-top: 1px solid var(--ink); }
+
+/* 状态胶囊 / 筛选按钮：原版靠深色底反白，电子纸上会刷出大块黑。
+   统一改成白底细框，选中用墨框 + 加粗 */
+:root[data-eink="on"] .chip,
+:root[data-eink="on"] .fbtn,
+:root[data-eink="on"] .fitem,
+:root[data-eink="on"] .tag {
+  background: var(--paper); color: var(--mute); border: 1px solid var(--line); box-shadow: none;
+}
+:root[data-eink="on"] .chip.on,
+:root[data-eink="on"] .fbtn.on,
+:root[data-eink="on"] .fitem.on {
+  background: transparent; color: var(--ink); border-color: var(--ink); font-weight: 700;
+}
+
+/* ---------- 13. 老内核兜底 ----------
+   Chrome 59 的 WebView（Android 8 的墨水屏手机）不认 inset 简写，上面全部改成了
+   top/right/bottom/left 长写法；app.css / phone.css 里还有几处 inset 属于「基础样式」，
+   这里对症补上。现代浏览器读到的效果完全一样。 */
+:root[data-eink="on"] .nav { top: 0; left: 0; right: 0; bottom: auto; }
+:root[data-eink="on"] .page { top: 0; right: 0; bottom: 0; left: 0; }
+:root[data-eink="on"] .scrim { top: 0; right: 0; bottom: 0; left: 0; }
+:root[data-eink="on"] .home-dark .slab,
+:root[data-eink="on"] .home-dark .inner,
+:root[data-eink="on"] .rv-side .slab,
+:root[data-eink="on"] .rv-side .inner,
+:root[data-eink="on"] .rv-main,
+:root[data-eink="on"] .rv-stage.out .rv-main { top: auto; right: auto; bottom: auto; left: auto; }
+
+/* ---------- 14. 按钮统一重绘 ----------
+   原版按钮是靠 place-items:center、flex gap、负 margin 拼出来的。这台机器的 WebView 是
+   Chrome 59：place-items 整条不认（图标按钮里的图标全贴在左上角）、flex 的 gap 也不认
+   （图标和文字粘成一坨）——「按钮里的字和图标都是歪的」就是这么来的。
+
+   这一节把全站按钮收成同一套画法：
+     · 形状：白纸 + 墨框 + 3dp 圆角（--eink-r），没有阴影和渐变；
+     · 居中：只用 flex 的 align-items / justify-content 长写法，老内核一样认；
+     · 间距：图标与文字之间用 margin，不用 gap；
+     · 尺寸：两种——主按钮实心墨块（一屏只有一个主操作），次按钮白底细框；
+       触控区不小于 44dp，图标按钮画成正方形、图标 18px 正中对齐；
+     · 状态：中性按钮不做 :hover 反色（触屏上 :hover 会粘住，按钮按完一直是黑的），
+       按下反馈统一成「内收 2px 墨框」，选中态才反白。
+   ========================================================================== */
+
+/* 统一的按钮底盘：白纸、墨框、两轴居中、3dp 圆角 */
+:root[data-eink="on"] .btn,
+:root[data-eink="on"] .icon-btn,
+:root[data-eink="on"] .seg button,
+:root[data-eink="on"] .chip,
+:root[data-eink="on"] .peek-chip,
+:root[data-eink="on"] .fbtn,
+:root[data-eink="on"] .fitem,
+:root[data-eink="on"] .tag,
+:root[data-eink="on"] .rate,
+:root[data-eink="on"] .ef-turn,
+:root[data-eink="on"] .link,
+:root[data-eink="on"] .tabs a {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  line-height: 1; text-align: center;
+  -webkit-appearance: none; appearance: none;
+  border-radius: var(--eink-r) !important;
+}
+/* 按钮里的图标别被压扁，也别带出行高造成的基线缝隙 */
+:root[data-eink="on"] .btn svg,
+:root[data-eink="on"] .btn i,
+:root[data-eink="on"] .icon-btn svg,
+:root[data-eink="on"] .fbtn i,
+:root[data-eink="on"] .chip i { display: block; flex: none; }
+
+/* 主按钮：实心墨块 + 反白字。一屏只该有一个（开始复习 / 确认 / 保存这个级别） */
+:root[data-eink="on"] .btn {
+  height: 48px; min-height: var(--eink-tap); padding: 0 20px;
+  border: 2px solid var(--ink); background: var(--ink); color: var(--paper);
+  font-size: 16px; font-weight: 500;
+}
+/* 次按钮：白底细框，和主按钮成对出现（取消 / 拼写模式 / 看看统计） */
+:root[data-eink="on"] .btn.ghost {
+  border: 1px solid var(--ink); background: transparent; color: var(--ink); font-weight: 400;
+}
+/* 危险操作：虚线框。电子纸没有红色，只能靠线型说话 */
+:root[data-eink="on"] .btn.danger {
+  border: 2px dashed var(--ink); background: transparent; color: var(--ink); font-weight: 700;
+}
+/* 小号：模态框底部那一排，44dp 还是够手指点 */
+:root[data-eink="on"] .btn.sm { height: 44px; padding: 0 16px; font-size: 15px; border-width: 1px; }
+:root[data-eink="on"] .btn.ghost.sm,
+:root[data-eink="on"] .btn.danger.sm { border-width: 1px; }
+:root[data-eink="on"] .btn kbd { margin-left: 8px; }
+:root[data-eink="on"] .btn .arr { margin-left: 6px; }
+:root[data-eink="on"] .btn[disabled] { opacity: .4; }
+
+/* 悬停：中性按钮不反色（触屏粘住），主按钮保持原样 */
+:root[data-eink="on"] .btn:hover { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .btn.ghost:hover,
+:root[data-eink="on"] .btn.danger:hover { background: transparent; color: var(--ink); text-decoration: none; }
+:root[data-eink="on"] .icon-btn:hover,
+:root[data-eink="on"] .seg button:hover,
+:root[data-eink="on"] .chip:hover,
+:root[data-eink="on"] .peek-chip:hover,
+:root[data-eink="on"] .fbtn:hover,
+:root[data-eink="on"] .rate:hover,
+:root[data-eink="on"] .ef-turn:hover,
+:root[data-eink="on"] .link:hover,
+:root[data-eink="on"] .tabs a:hover { background: transparent; color: var(--ink); }
+
+/* 按下：内收 2px 墨框（反色块在电子纸上要闪两下才消）。主按钮用反白的框：黑底上看得见 */
+:root[data-eink="on"] .btn:active { outline: 2px solid var(--paper); outline-offset: -5px; background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .btn.ghost:active,
+:root[data-eink="on"] .btn.danger:active { outline: 2px solid var(--ink); outline-offset: -4px; background: transparent; color: var(--ink); }
+:root[data-eink="on"] .icon-btn:active { outline: 2px solid var(--ink); outline-offset: -3px; }
+
+/* 图标按钮：正方形 + 图标居中。原来是 inline-grid + place-items，老内核不认 */
+:root[data-eink="on"] .icon-btn {
+  width: var(--eink-tap); height: var(--eink-tap); padding: 0; flex: none;
+  border: 1px solid var(--ink); background: transparent; color: var(--ink);
+}
+:root[data-eink="on"] .icon-btn svg { width: 18px; height: 18px; margin: 0; }
+
+/* 分段控件：一格一个方块，选中用墨框加粗；整条不再铺黑底 */
+:root[data-eink="on"] .seg {
+  display: inline-flex; align-items: stretch; padding: 0;
+  background: var(--paper); border: 1px solid var(--ink); overflow: hidden;
+}
+:root[data-eink="on"] .seg button {
+  min-height: 40px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--mute);
+  background: transparent;
+}
+:root[data-eink="on"] .seg button.on { background: var(--ink); color: var(--paper); font-weight: 700; }
+
+/* 筛选胶囊 / 标签：白底细框，选中反白；高度对齐 40dp */
+:root[data-eink="on"] .chip,
+:root[data-eink="on"] .peek-chip,
+:root[data-eink="on"] .tag {
+  min-height: 40px; padding: 0 12px; font-size: 13px; white-space: nowrap;
+  border: 1px solid var(--line);
+}
+:root[data-eink="on"] .chip i,
+:root[data-eink="on"] .chip svg { margin-right: 6px; }
+:root[data-eink="on"] .fbtn { min-height: 40px; padding: 0 12px; font-size: 13px; }
+:root[data-eink="on"] .fbtn i { margin-left: 6px; }
+:root[data-eink="on"] .fitem { justify-content: space-between; min-height: var(--eink-tap); padding: 11px 12px; text-align: left; }
+:root[data-eink="on"] .fitem .tick { flex: none; margin-left: 12px; }
+
+/* 评分按钮：文字居中，快捷键 kbd 跟在后面（窄屏 kbd 和 iv 都收起来了） */
+:root[data-eink="on"] .rate { padding: 0 6px; min-height: 48px; }
+:root[data-eink="on"] .rate kbd { margin-left: 8px; }
+:root[data-eink="on"] .rate .name { line-height: 1; }
+
+/* 文字链：给足 44dp 触控区，不会因为是「链接」就点不准 */
+:root[data-eink="on"] .link { min-height: var(--eink-tap); padding: 0 4px; }
+
+/* 翻页键：正方形的方块，箭头居中 */
+:root[data-eink="on"] .eink-foot .ef-turn { padding: 0; border: 1px solid var(--ink); font-size: 16px; }
+
+/* 老内核没有 flex 的 gap：凡是靠 gap 排开的按钮排，都补一条 margin 让它们分开 */
+:root[data-eink="on"] .eink-foot > * + * { margin-left: 12px; }
+:root[data-eink="on"] .home-cta > * + * { margin-left: 10px; }
+:root[data-eink="on"] .spell .tools > * { margin: 0 8px 8px 0; }
+:root[data-eink="on"] .done-stats > * + * { margin-left: 32px; }
+:root[data-eink="on"] .reading > * + * { margin-left: 6px; }
+:root[data-eink="on"] .modal-foot > * + * { margin-left: 10px; }
+:root[data-eink="on"] .drawer-foot > * + * { margin-left: 8px; }
+:root[data-eink="on"] .set-row .ctl > * + * { margin-left: 10px; }
+:root[data-eink="on"] .tabs a b { margin-right: 8px; }
+:root[data-eink="on"] .defs .def { grid-gap: 10px; }
+:root[data-eink="on"] .stats-grid { grid-gap: 14px; }
+
+/* 抽屉底部那一排操作（搁置 / 重新学 / 删除）：等分宽度，44dp 全高，别被裁一半 */
+:root[data-eink="on"] .drawer-foot { padding: 8px 12px; }
+:root[data-eink="on"] .drawer-foot .btn { flex: 1 1 auto; padding: 0 12px; white-space: nowrap; }
+:root[data-eink="on"] .drawer-foot .btn.danger { margin-left: 8px !important; }
+
+/* 老内核没有 :focus-visible，浏览器会给能聚焦的容器 / 自动聚焦的按钮画一圈「自动」焦点框：
+   样式是 auto，颜色取自系统强调色（这台机器是橙色 #E59700），在黑底按钮上还会补一圈白边。
+   电子纸上不要这种花边：改成一条墨色实线，浮层容器干脆不画。 */
+:root[data-eink="on"] :focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+:root[data-eink="on"] .modal:focus,
+:root[data-eink="on"] .drawer:focus,
+:root[data-eink="on"] .sheet:focus,
+:root[data-eink="on"] .peek:focus,
+:root[data-eink="on"] .page:focus { outline: 0 none; }
+/* 自动聚焦（弹层里的主按钮）不算「键盘焦点」：不要给它画框，不然一开弹窗就多个圈 */
+:root[data-eink="on"] .btn[autofocus]:focus { outline: 0 none; }
+
+/* 筛选下拉：电子纸上没有投影，浮层必须靠一条墨框和正文分开，不然边缘看着像文字被裁掉。
+   里面每一行不要再各自套框（一排 6 个方框 + 外框 = 满屏双线），改成「一个框 + 细分割线」 */
+:root[data-eink="on"] .fmenu {
+  border: 1px solid var(--ink); background: var(--paper); padding: 0;
+}
+:root[data-eink="on"] .fmenu .fitem {
+  border: 0; border-bottom: 1px solid var(--line);
+  margin: 0 !important; padding: 10px 12px;
+  /* 全局圆角是 3dp（!important），这里要显式压回去：不然只画底边的行会变成两头翘的弧线 */
+  border-radius: 0 !important;
+}
+:root[data-eink="on"] .fmenu .fitem:last-child { border-bottom: 0; }
+
+/* 弹层在矮视口里要自己滚：不然底部按钮会被顶到屏幕外面 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .modal { max-height: 100%; overflow: hidden; }
+  :root[data-eink="on"] .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  :root[data-eink="on"] .modal-foot { padding: 12px 16px; }
+}
+
+@media (max-width: 720px) {
+  /* 主按钮一屏只有一个时并排两个：等宽，字居中 */
+  :root[data-eink="on"] .home-cta > .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+  :root[data-eink="on"] .home-cta > .btn .arr { display: none; }
+
+  :root[data-eink="on"] .seg button { min-height: 36px; padding: 0 10px; font-size: 13px; }
+  :root[data-eink="on"] .chip,
+  :root[data-eink="on"] .peek-chip { min-height: 36px; padding: 0 10px; font-size: 12.5px; }
+  :root[data-eink="on"] .rate { padding: 0 4px; }
+
+  /* 底部标签栏：编号在上、标题在下，两行都水平居中，行间用 margin 顶开（老内核没有 gap） */
+  :root[data-eink="on"] .tabs a { flex-direction: column; align-items: center; justify-content: center; padding: 3px 2px 0; }
+  :root[data-eink="on"] .tabs a b { display: block; margin: 0 0 3px; line-height: 1; }
+
+  /* 评分按钮里只剩一个 .top 时，把它撑满并居中（原来是 space-between，字被顶到左边）。
+     silver 调色板给 .top 加过 14px 左内距（app.css / phone.css），这里连带清掉，
+     不然字整体右移、看着就是「没居中」 */
+  :root[data-eink="on"] .rate .top {
+    width: auto; justify-content: center; padding-left: 0; padding-right: 0;
+  }
+}
+
+/* 360×640 实测（720×1280 / 320dpi 手机，电子纸模式）：
+   答案态「单词 → 释义 → 例句 → 助记 → 评分」比可视区高 52px，评分行被固定在
+   底部的页脚挤到屏幕外面，必须手动划一下才点得到。答案区本来就能滚，那就让
+   评分行吸在可视底部：不滚也能评分，滚了也不跟着跑掉。 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .rv-actions {
+    position: sticky; bottom: 0; z-index: 2;
+    background: var(--paper);
+    padding-bottom: 8px;
+  }
+  /* 顶栏：三个计数 + 撤销 + 退出在 360px 上摊到 404px 宽，退出按钮整个落在屏幕外。
+     gap 已经在父级给过，这里把 `> * + *` 的额外 12px 边距收掉，两个图标按钮靠右。 */
+  :root[data-eink="on"] .rv-counts { gap: 12px; }
+  :root[data-eink="on"] .rv-counts > * + * { margin-left: 0; }
+  :root[data-eink="on"] .rv-counts > .icon-btn { margin-left: auto; }
+}
+
+/* ---------- 15. 信息密度重排（2026-12）----------
+   原则：删结构性空白（整屏居中摊满、固定卡占两行），压缩有效留白（间距按 12–16 / 20–24 规格），
+   腾出的地方放真实信息。窄屏专属排版在上面的 720 断里，桌面端沿用基础压缩值。 ---------- */
+
+/* —— 桌面端：非复习章节的标签栏在顶部书眉里，底部没有固定栏，.view 不用再让位 —— */
+@media (min-width: 721px) {
+  :root[data-eink="on"] body:not([data-chapter="review"])[data-eink-foot="on"] .view { bottom: 0 !important; }
+}
+
+/* —— 今日：进度条（百分比 + ¼/½/¾ 刻度）与「今日目标 / 预计用时」 —— */
+:root[data-eink="on"] .home-progress { display: flex; align-items: center; margin: 8px 0 2px; }
+:root[data-eink="on"] .home-progress > * + * { margin-left: 10px; }
+:root[data-eink="on"] .home-progress .hp-bar { position: relative; flex: 1; height: 12px; border: 1px solid var(--ink); }
+:root[data-eink="on"] .home-progress .hp-fill { position: absolute; top: 2px; bottom: 2px; left: 2px; background: var(--ink); }
+:root[data-eink="on"] .home-progress .hp-tick { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .35; }
+:root[data-eink="on"] .home-progress .hp-pct { font: 600 12px/1 var(--mono); min-width: 44px; text-align: right; }
+:root[data-eink="on"] .home-target { display: flex; align-items: baseline; font: 400 12.5px/1.5 var(--sans); color: var(--mute); margin: 4px 0 6px; }
+:root[data-eink="on"] .home-target > * + * { margin-left: 14px; }
+:root[data-eink="on"] .home-target b { color: var(--ink); font-weight: 600; }
+
+/* —— 复习卡正面：词性 / 上次复习 / 熟词僻义 / 本轮进度（答案页自然让位） —— */
+:root[data-eink="on"] .rv-front { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; text-align: left; }
+:root[data-eink="on"] .rv-front .fr-line { display: flex; align-items: baseline; gap: 8px; font: 400 13px/1.6 var(--sans); color: var(--mute); }
+:root[data-eink="on"] .rv-front .fr-line + .fr-line { margin-top: 3px; }
+:root[data-eink="on"] .rv-front .fr-line b { color: var(--ink); font-weight: 600; }
+:root[data-eink="on"] .rv-front .fr-pos { font: 600 11px/1.5 var(--mono); letter-spacing: .06em; color: var(--ink); border: 1px solid var(--line); padding: 2px 6px; }
+:root[data-eink="on"] .rv-front .fr-prog { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 500 12px/1 var(--mono); color: var(--mute); }
+:root[data-eink="on"] .rv-front .fr-prog > * + * { margin-left: 0; }
+:root[data-eink="on"] .rv-front .fr-prog i { position: relative; flex: 1; height: 7px; border: 1px solid var(--line); }
+:root[data-eink="on"] .rv-front .fr-prog i em { position: absolute; top: 1px; bottom: 1px; left: 1px; right: 1px; background: var(--ink); transform-origin: left; }
+:root[data-eink="on"] .rv-stage.revealed .rv-front { display: none; }
+
+/* —— 例句：默认展示 2 条，其余折叠 —— */
+:root[data-eink="on"] .rv-side .ex.extra { display: none; }
+:root[data-eink="on"] .rv-side.ex-open .ex.extra { display: block; }
+:root[data-eink="on"] .ex-more { display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px; font-size: 13px; color: var(--mute); text-align: left; }
+:root[data-eink="on"] .ex-more:hover { color: var(--ink); text-decoration: underline; }
+
+/* —— 词库：底栏收成一行（词书名一行 + 两个小按钮），BOOK 卡不再占两行盖列表 —— */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .lib-dock { flex-direction: row; align-items: center; gap: 8px; padding: 8px var(--eink-gutter) 10px; }
+  :root[data-eink="on"] .lib-dock .book-pick { flex: 1; min-width: 0; padding: 6px 10px; min-height: 44px; }
+  :root[data-eink="on"] .lib-dock .pick-txt { min-width: 0; }
+  /* 底栏词书卡只留一行「选择词书」：原来的长统计串（1 本在学习计划中 · 共 13 本可选）
+     在 360px 上溢出被裁，书名和统计都收掉，完整信息在弹层里看。 */
+  :root[data-eink="on"] .lib-dock .pick-t,
+  :root[data-eink="on"] .lib-dock .pick-m { display: none; }
+  :root[data-eink="on"] .lib-dock .book-pick .label { display: none; }
+  :root[data-eink="on"] .lib-dock .pick-go { display: none; }
+  :root[data-eink="on"] .lib-dock .book-pick::before {
+    content: "选择词书"; font: 700 13px/1.2 var(--serif); color: var(--ink);
+    letter-spacing: -.02em; white-space: nowrap;
+  }
+  :root[data-eink="on"] .lib-dock .book-pick::after { content: "▾"; font: 600 12px/1 var(--mono); color: var(--mute); margin-left: 6px; flex: none; }
+  :root[data-eink="on"] .lib-dock .acts { gap: 6px; }
+  :root[data-eink="on"] .lib-dock .acts .btn { flex: none; padding: 0 10px; font-size: 13px; }
+  /* 工具行：词数 / 排序 / 状态筛选 一行放平。360px 上三块内容是刚好的：
+     各列按内容宽（max-content）排，多余空隙用 space-between 均匀分，
+     不再用 1fr / auto margin 抢空间——那会把「最近添加」挤到裁字。 */
+  :root[data-eink="on"] .lib-tools {
+    display: grid; grid-template-columns: repeat(3, minmax(0, max-content));
+    justify-content: space-between; align-items: center; column-gap: 6px;
+    flex-wrap: nowrap; margin: 8px 0 6px;
+  }
+  :root[data-eink="on"] .lib-tools > .chips { display: none; }
+  :root[data-eink="on"] .lib-count {
+    font: 600 10px/1 var(--mono); color: var(--mute); letter-spacing: .04em;
+    margin: 0 !important; white-space: nowrap;
+  }
+  :root[data-eink="on"] .lib-tools > .seg { margin: 0 !important; }
+  :root[data-eink="on"] .lib-tools > .fwrap { margin: 0 !important; }
+  :root[data-eink="on"] .lib-tools > .seg button { padding: 0 5px; font-size: 11.5px; }
+  :root[data-eink="on"] .lib-tools > .fbtn { padding: 0 6px; font-size: 11.5px; min-height: 36px; }
+}
+
+/* —— 响应式：≥768 双栏、≥1200 三栏，别在宽屏拉成一条 —— */
+@media (min-width: 768px) {
+  /* 统计：数字卡两两一行，四张图两两并排 */
+  :root[data-eink="on"] .stats-grid { grid-template-columns: repeat(12, 1fr); }
+  :root[data-eink="on"] .stats-grid .tile { grid-column: span 6; }
+  :root[data-eink="on"] .stats-grid .span-7 { grid-column: span 7; }
+  :root[data-eink="on"] .stats-grid .span-5 { grid-column: span 5; }
+  :root[data-eink="on"] .stats-grid .span-12 { grid-column: 1 / -1; }
+  /* 词库：单词列表双栏（每行仍是「单词 + 释义」两行结构；桌面五列模板塞不进半栏，收成窄行模板） */
+  :root[data-eink="on"] .words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-content: start; }
+  :root[data-eink="on"] .words > .word-row { min-width: 0; min-height: 0;
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w s" "d d"; gap: 1px 12px; padding: 6px 8px; }
+  :root[data-eink="on"] .words .word-row .w { grid-area: w; }
+  :root[data-eink="on"] .words .word-row .s { grid-area: s; }
+  :root[data-eink="on"] .words .word-row .d { grid-area: d; font-size: 12.5px; line-height: 1.4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :root[data-eink="on"] .words .word-row .r, :root[data-eink="on"] .words .word-row .due { display: none; }
+  :root[data-eink="on"] .words > .more, :root[data-eink="on"] .words > .empty { grid-column: 1 / -1; }
+}
+@media (min-width: 1200px) {
+  :root[data-eink="on"] .stats-grid .tile { grid-column: span 3; }
+  :root[data-eink="on"] .words { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 28px; }
+  :root[data-eink="on"] .home-main .display { font-size: 32px; }
+}
+
+/* ---------- 16. 真机截图复核的三处排版（2026-12-01）---------- */
+
+/* ① 顶栏「2 / 22 ─────」原来 54px 高只放一行 12px 字，压到 18px（正好压掉 2/3），
+   省下的 36px 全还给正文：.view / .rv-top 的 top 都跟 --nav-h 走。
+   只改窄屏——宽屏顶栏里还坐着 5 个页签，压了会挤扁。 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] { --nav-h: 18px; }
+  :root[data-eink="on"] .nav-meta { font-size: 11px; letter-spacing: .08em; }
+  :root[data-eink="on"] .nav-prog { gap: 8px; }
+  :root[data-eink="on"] .nav-prog i { height: 1px; }
+}
+
+/* ② 单词 / 音标 / 发音按钮排同一行：原来 .rv-word 是 column，单词一行、音标+喇叭又一行（75px）。
+   标签（NEW · 新词 · 四级）独占一行，其余横排；出题页居中、答案页左对齐。 */
+:root[data-eink="on"] .rv-word {
+  flex-direction: row; flex-wrap: wrap; align-items: center;
+  justify-content: center; column-gap: 12px; row-gap: 2px;
+}
+:root[data-eink="on"] .rv-tag { flex: 0 0 100%; width: 100%; margin-bottom: 0; }
+:root[data-eink="on"] .term { margin: 0; }
+:root[data-eink="on"] .reading { min-height: 0; }
+:root[data-eink="on"] .rv-stage.revealed .rv-word { justify-content: flex-start; align-items: center; }
+:root[data-eink="on"] .rv-stage.revealed .term { margin: 0; }
+
+/* ③ 页脚中间的「第 3 / 22 词」真正居中：原来 .ef-spacer 占掉右侧剩余空间，
+   页码被推偏；改成 ← → 两端对齐 + 页码绝对居中。
+   流里只剩两个翻页键（章节名 / 备注在窄屏已隐藏），把 » + * 的 margin 清掉才真靠两端。 */
+:root[data-eink="on"] .eink-foot { justify-content: space-between; }
+:root[data-eink="on"] .eink-foot .ef-spacer { display: none; }
+:root[data-eink="on"] .eink-foot .ef-turn { margin-left: 0 !important; }
+:root[data-eink="on"] .eink-foot .ef-page {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  margin: 0 !important; text-align: center;
+}
+
+/* ---------- 17. 各页面按钮排版 / 触控区修复（2026-12-01）----------
+   探针发现两类问题：
+   (a) 中段重复定义把 seg / fbtn / icon-btn / toggle 的 44dp 触控区压成 36/40/28px；
+   (b) 多选条 bulkbar 嵌在 173px 的 acts-wrap 里，5 个按钮被 flex 挤成 14×30，文字全裁。
+   下面统一在末尾兜底，不改前面的规则。 */
+
+/* ① 多选条：脱离 acts-wrap 宽度约束，横跨整条底栏（与 .lib-dock 同宽同高）；
+   多选时「选择词书」淡出让位，六个按钮 + 计数一行放平、文字不再被挤没。 */
+:root[data-eink="on"] .lib-dock .bulkbar {
+  position: fixed; left: 0; right: 0; bottom: var(--tab-h); top: auto;
+  width: auto; max-width: none; height: auto;
+  padding: 9px 12px 10px; gap: 2px; justify-content: center;
+}
+:root[data-eink="on"] .library.selecting .lib-dock .book-pick { opacity: 0; pointer-events: none; }
+:root[data-eink="on"] .lib-dock .bulkbar .cnt,
+:root[data-eink="on"] .lib-dock .bulkbar button { height: 44px; padding: 0 10px; }
+:root[data-eink="on"] .lib-dock .bulkbar button[data-k="resume"],
+:root[data-eink="on"] .lib-dock .bulkbar button[data-k="reset"] { display: none; }
+
+/* ② 分段按钮 / 筛选按钮 / 图标按钮：触控区统一回 44dp。
+   词库工具行三块是 max-content 列，加高不加宽，「最近添加」仍完整不裁。 */
+:root[data-eink="on"] .seg button { min-height: 44px; }
+:root[data-eink="on"] .fbtn { min-height: 44px; }
+:root[data-eink="on"] .fitem { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
+:root[data-eink="on"] .rv-counts .icon-btn,
+:root[data-eink="on"] .rv-word .icon-btn { width: 44px; height: 44px; }
+:root[data-eink="on"] .ex-more { min-height: 44px; }
+
+/* ③ 开关 / 例句发音键：视觉尺寸不变（开关本来就细、发音图标本来就小），
+   用透明伪元素把可点区域补到 44dp，避免为凑尺寸把图形撑大破坏 e-ink 观感。 */
+:root[data-eink="on"] .toggle { position: relative; }
+:root[data-eink="on"] .toggle::before {
+  content: ""; position: absolute; left: -8px; right: -8px; top: -10px; bottom: -10px;
+}
+:root[data-eink="on"] .ex-say { position: relative; }
+:root[data-eink="on"] .ex-say::before {
+  content: ""; position: absolute; left: -12px; right: -12px; top: -12px; bottom: -12px;
+}
+/* fitem 实测 43px（10px padding ×2 + 14px 行高 + 2px 边框差 1）：补到 44 */
+:root[data-eink="on"] .fmenu .fitem { min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
+
+/* ---------- 18. 底部导航：删掉 00–04 数字，压成单行 44dp ----------
+   index.html 已移除 5 个 <b>，这里把 a 从 column（数字上一行、标题下一行）改回
+   单行居中；--tab-h 在 phone.css 压到 44px，正文跟它走，多出的空间还给页面。 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .tabs a {
+    flex-direction: row; align-items: center; justify-content: center;
+    padding: 0; gap: 0; font-size: 14px; line-height: 1;
+  }
+  :root[data-eink="on"] .tabs a b { display: none; }
+  :root[data-eink="on"] .tabs { height: 44px; }
+}
+
+/* ---------- 19. 词库底栏三按钮等宽、间距一致 ----------
+   原来 book-pick 是 flex:1 撑满、两个 acts 按钮按内容宽，导致
+   143 / 92 / 75 宽度不等；dock gap 8px、acts gap 6px 也不齐。
+   改成 3 等分 grid，三框同宽、间距统一 8px。 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .lib-dock {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  :root[data-eink="on"] .lib-dock .book-pick {
+    grid-column: 1; width: auto; flex: none; min-width: 0; justify-content: center;
+  }
+  :root[data-eink="on"] .lib-dock .acts-wrap {
+    grid-column: 2 / 4; min-width: 0;
+  }
+  :root[data-eink="on"] .lib-dock .acts {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; width: 100%;
+  }
+  :root[data-eink="on"] .lib-dock .acts .btn {
+    width: 100%; min-width: 0; padding: 0 4px; font-size: 13px;
+  }
+}
+
+/* ---------- 20. 词库工具行：排序三按钮等宽、整行间距一致 ----------
+   原来 seg 三按钮按内容宽 34/35/57 不等，看着参差。改成 grid 三等分，
+   字号 10px 让「最近添加」在等宽格里也放得下；整行 space-between + gap 0，
+   间距自然均匀。 */
+@media (max-width: 720px) {
+  :root[data-eink="on"] .lib-tools { justify-content: space-between; column-gap: 0; }
+  :root[data-eink="on"] .lib-tools > .seg {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 132px;
+  }
+  :root[data-eink="on"] .lib-tools > .seg button {
+    min-width: 0; padding: 0; font-size: 10px; text-align: center;
+  }
+}

@@ -2,7 +2,7 @@
    只在宽度 ≤ 720px 时生效（index.html 里用 media 引入）。
    布局思路：顶部一条细栏放小猫和今日进度，五个页面的入口挪到底部；每页改成单栏、整页上下滚动。 */
 
-:root { --nav-h: 52px; --tab-h: 62px; --pad: 20px; --safe-b: env(safe-area-inset-bottom, 0px); }
+:root { --nav-h: 52px; --tab-h: 44px; --pad: 20px; --safe-b: env(safe-area-inset-bottom, 0px); }
 
 /* ---------- 顶栏 + 底部标签栏 ---------- */
 /* 顶栏：左边今日进度（数字 + 进度条），右边切换暗色的按钮；不放“WORD // ARCHIVE”。
@@ -20,7 +20,7 @@
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tab-h) + var(--safe-b)); padding-bottom: var(--safe-b); gap: 0;
   border-top: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 96%, transparent); }
 [data-palette="silver"] .tabs { background: color-mix(in srgb, var(--card) 96%, transparent); }
-.tabs a { flex: 1; flex-direction: column; justify-content: center; gap: 5px; padding: 0; font-size: 13px; -webkit-tap-highlight-color: transparent; }
+.tabs a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 13px; -webkit-tap-highlight-color: transparent; }
 .tabs a b { font-size: 10px; }
 .tab-ink { top: -1px; bottom: auto; }
 .view { inset: var(--nav-h) 0 calc(var(--tab-h) + var(--safe-b)) 0; }
@@ -181,7 +181,7 @@ kbd { display: none !important; }
 .library { display: flex; flex-direction: column; overflow: hidden; height: 100%; }
 .lib-side { flex: none; }
 /* 中间的单词列表单独滚动；最下面固定：当前词书卡片 + 添加/导入按钮 */
-.lib-dock { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px var(--pad) 14px; border-top: 1px solid var(--line); background: var(--paper); }
+.lib-dock { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px var(--pad) 10px; border-top: 1px solid var(--line); background: var(--paper); }
 [data-palette="silver"] .lib-dock { border-top: 0; background: none; padding-top: 6px; }
 .lib-dock .acts { display: flex; gap: 10px; }
 .lib-dock .acts .btn { flex: 1; }
@@ -261,8 +261,9 @@ kbd { display: none !important; }
 .words { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad) 12px; }
 .words-head { display: none; }
 .empty { padding: 44px 0 24px; }
-.word-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w s" "d d"; gap: 4px 12px; padding: 12px 6px; }
-.word-row .w { grid-area: w; } .word-row .r { display: none; } .word-row .d { grid-area: d; font-size: 13px; color: var(--mute); }
+.word-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w s" "d d"; gap: 1px 12px; padding: 5px 6px; }
+.word-row .w { grid-area: w; line-height: 1.25; } .word-row .r { display: none; }
+.word-row .d { grid-area: d; font-size: 12.5px; line-height: 1.35; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .word-row .s { grid-area: s; } .word-row .due { display: none; }
 .lib-main.selecting .word-row { padding-left: 40px; }
 /* 选中的勾选框：只填满纯色，不画 √ */

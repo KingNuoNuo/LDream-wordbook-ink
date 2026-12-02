@@ -14,6 +14,9 @@ def start(files_dir, bridge):
     if _server is not None:  # 界面重建（比如切到后台很久又回来）时，服务还在，直接复用
         return _server.url
     os.environ["SHICI_DATA"] = os.path.join(files_dir, "data")
+    # 词典 / 界面资源由 Java 从 assets 复制到 <files>/res（见 MainActivity.prepareRes），
+    # 不再放进 Python 包让 Chaquopy 整包解压。桌面版不设这个变量，行为不变。
+    os.environ["SHICI_RES"] = os.path.join(files_dir, "res")
     from shici.core import Core
     from shici.server import Server
 

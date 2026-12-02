@@ -1,10 +1,12 @@
 // 和本机后端通信。口令在启动时由程序放进地址里（#t=...），之后存在 sessionStorage。
+// 也接受 ?token=... / ?t=...：调试、自动化截图、把某个页面直接贴进浏览器时用得上。
 let token = sessionStorage.getItem("shici-token") || "";
+const qToken = new URLSearchParams(location.search).get("token") || new URLSearchParams(location.search).get("t") || "";
 const m = location.hash.match(/^#t=([\w-]+)/);
-if (m) {
-  token = m[1];
+if (m || qToken) {
+  token = m ? m[1] : qToken;
   sessionStorage.setItem("shici-token", token);
-  history.replaceState(null, "", location.pathname + "#/home");
+  if (m) history.replaceState(null, "", location.pathname + location.search + "#/home");  // 口令不要留在地址里
 }
 
 export async function api(name, params) {
@@ -84,7 +86,9 @@ async function playClip(key, b64) {
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     buf = await c.decodeAudioData(bytes.buffer);
     decoded.set(key, buf);
-    if (decoded.size > 60) decoded.delete(decoded.keys().next().value);
+    // 解码后的 PCM 一条常 1~3MB，60 条能吃到上百 MB；低内存设备压到 12 条，
+    // 背单词场景里最近十几个词足够命中，超出的重新解码即可
+    if (decoded.size > 12) decoded.delete(decoded.keys().next().value);
   }
   stopVoice();
   const src = c.createBufferSource(), gain = c.createGain(), t = c.currentTime + 0.01;
