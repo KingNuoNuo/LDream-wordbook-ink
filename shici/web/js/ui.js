@@ -234,9 +234,35 @@ export function exampleEl(ex, term, lang = "en") {
   });
   p.append(" ", say);
   bindPeek(p, ex.en, lang);
-  // 机器翻译的译文后面标一个小小的「机翻」
-  const tr = ex.zh ? h("p", { lang: /[\u3040-\u30ff]/.test(ex.zh) ? "ja" : null }, ex.zh, ex.mt ? h("span", { class: "mt-tag", title: "这句译文是机器翻译的，仅供参考", text: "机翻" }) : null) : null;
-  return h("div", { class: "ex" }, p, tr);
+  // 机器翻译的译文后面标一个小小的「机翻」；点它可以把翻得不好、用法不对的例句隐藏掉（设置里能恢复）
+  const box = h("div", { class: "ex" });
+  let tag = null;
+  if (ex.mt) {
+    tag = h(ex.sid != null ? "button" : "span", { class: "mt-tag", type: "button", text: "机翻",
+      title: ex.sid != null ? "这句译文是机器翻译的，仅供参考。翻得不好的话，点一下可以隐藏这条例句" : "这句译文是机器翻译的，仅供参考" });
+    if (ex.sid != null) tag.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const ask = h("span", { class: "mt-ask" }, "隐藏这条例句？",
+        h("button", { type: "button", class: "yes", text: "隐藏", onclick: async (ev) => {
+          ev.stopPropagation();
+          try {
+            const { api } = await import("./api.js");
+            await api("example_hide", { lang, sid: ex.sid });
+            box.style.height = box.offsetHeight + "px";
+            box.classList.add("ex-gone");
+            requestAnimationFrame(() => { box.style.height = "0px"; });
+            setTimeout(() => box.remove(), ms(420));
+            toast("这条例句不会再出现了，可以在设置 → 词典里恢复");
+          } catch (err) { fail(err); }
+        } }),
+        h("button", { type: "button", text: "算了", onclick: (ev) => { ev.stopPropagation(); ask.replaceWith(tag); } }));
+      tag.replaceWith(ask);
+    });
+  }
+  const tr = ex.zh ? h("p", { lang: /[\u3040-\u30ff]/.test(ex.zh) ? "ja" : null }, ex.zh, tag) : null;
+  box.append(p);
+  if (tr) box.append(tr);
+  return box;
 }
 
 // ---- 例句里长按一个词（电脑上也可以双击）：弹出小气泡，显示读音、释义，可以发音、加入词库 ----

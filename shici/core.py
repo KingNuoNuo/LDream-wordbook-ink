@@ -71,6 +71,10 @@ CREATE INDEX IF NOT EXISTS idx_logs_item ON logs(item_id);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 -- 局域网同步用的“事件”：删掉的词、移出计划的词书 / 词表、撤销掉的复习、清空进度。
 -- 两台设备合并进度时靠它知道哪些东西是被故意删掉的，免得又从对方那里同步回来。
+-- 自己建的词表（空的也要记住）；paused 暂停学习
+CREATE TABLE IF NOT EXISTS user_lists(source TEXT PRIMARY KEY, created INTEGER NOT NULL);
+-- 用户隐藏掉的例句（翻得不好、用法不对）：词典里的句子编号
+CREATE TABLE IF NOT EXISTS hidden_examples(lang TEXT NOT NULL, sid INTEGER NOT NULL, PRIMARY KEY(lang, sid));
 CREATE TABLE IF NOT EXISTS sync_events(
     kind TEXT NOT NULL,   -- item 词条 / source 词书或词表 / undo 撤销的复习 / reset 清空进度
     key TEXT NOT NULL,    -- item: 语言\t单词；source: book:toefl 这类；undo: 语言\t单词\t复习时间；reset: 空
@@ -82,6 +86,7 @@ CREATE TABLE IF NOT EXISTS sync_events(
 
 DEFAULTS = {
     "new_per_day": 20,      # 每天新词数
+    "extra_new": [0, 0],    # 今天额外多学的新词：[哪天（这一天开始的时间戳）, 多少个]
     "review_per_day": 200,  # 每天复习上限，0 = 不限
     "retention": 0.90,      # 期望记忆保持率
     "order": "freq",        # 新词顺序：freq 常用优先 / random 随机 / alpha 字母序
@@ -129,6 +134,72 @@ class ApiError(Exception):
     pass
 
 
+def dictation_html(words: list[dict], title: str, mode: str, answers: bool, when: datetime) -> str:
+    """听写纸：A4 竖版，两栏，每页 40 题（左栏 1~20、右栏 21~40），每题一行横线；附答案时后面是答案页（每页 50 个）。
+    分页在这里算好：浏览器打印多栏内容跨页时不会先填满右栏。"""
+    from html import escape as e
+
+    def gloss(w: dict, n: int) -> str:
+        lines = [x.strip() for x in (w["definition"] or "").split("\n") if x.strip()]
+        text = "；".join(lines[:2]) or "（无释义）"
+        return text if len(text) <= n else text[:n - 1] + "…"
+
+    def answer(w: dict) -> str:
+        r = w.get("reading") or ""
+        return e(w["term"]) + (f' <span class="rd">{e(r)}</span>' if w["lang"] == "ja" and r and r != w["term"] else "")
+
+    items = []
+    for n, w in enumerate(words, 1):
+        if mode == "zh":
+            items.append(f'<li><span class="no">{n}</span><span class="q">{e(gloss(w, 30))}</span><span class="blank"></span></li>')
+        else:
+            items.append(f'<li class="w"><span class="no">{n}</span><span class="q term" lang="{w["lang"]}">{e(w["term"])}</span>'
+                         f'<span class="blank"></span></li>')
+    keys = [f'<li><span class="no">{n}</span>{answer(w)}<span class="g">{e(gloss(w, 40))}</span></li>' for n, w in enumerate(words, 1)]
+    head = (f'<header><div><b>{e(title)}</b><span>小梦的词书 · 听写纸 · {when:%Y.%m.%d} · 共 {len(words)} 题 · '
+            f'{"看释义写单词" if mode == "zh" else "看单词写释义"}</span></div>'
+            '<div class="who">姓名 <i></i> 得分 <i></i></div></header>')
+    foot = '<footer>小梦的词书 · github.com/QZLDream/LDream-wordbook</footer>'
+    pages = []
+    for i in range(0, len(items), 40):
+        pages.append(f'<section class="page">{head if i == 0 else ""}<ol class="sheet">{"".join(items[i:i + 40])}</ol>{foot}</section>')
+    if answers:
+        for i in range(0, len(keys), 50):
+            kh = f'<header><div><b>{e(title)} · 答案</b><span>共 {len(words)} 题</span></div></header>' if i == 0 else ""
+            pages.append(f'<section class="page key">{kh}<ol class="keys">{"".join(keys[i:i + 50])}</ol></section>')
+    return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>{e(title)}</title><style>
+@font-face {{ font-family: "Shici Serif"; src: url("/fonts/serif.woff2") format("woff2"); }}
+@page {{ size: A4; margin: 0; }}
+* {{ box-sizing: border-box; }}
+html, body {{ margin: 0; background: #fff; color: #111; }}
+body {{ font: 13px/1.45 "Inter", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; -webkit-print-color-adjust: exact; }}
+.page {{ width: 210mm; height: 297mm; padding: 13mm 14mm 10mm; overflow: hidden; display: flex; flex-direction: column; break-after: page; }}
+.page:last-child {{ break-after: auto; }}
+header {{ display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; padding-bottom: 3mm; border-bottom: 1.5px solid #111; margin-bottom: 3mm; }}
+header b {{ display: block; font: 700 20px/1.2 "Shici Serif", "Noto Serif SC", "SimSun", serif; }}
+header span {{ display: block; margin-top: 4px; font-size: 10.5px; color: #666; letter-spacing: .04em; }}
+.who {{ font-size: 12px; color: #333; white-space: nowrap; }}
+.who i {{ display: inline-block; width: 26mm; border-bottom: 1px solid #333; margin: 0 4mm 0 2mm; }}
+ol {{ list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; column-gap: 9mm; grid-template-columns: 1fr 1fr; }}
+ol.sheet {{ grid-template-rows: repeat(20, auto); }}
+ol.keys {{ grid-template-rows: repeat(25, auto); }}
+li {{ display: grid; grid-template-columns: 7mm minmax(0, 1fr); align-items: end; padding-top: 1.6mm; min-width: 0; }}
+li .no {{ font: 600 10.5px/1.6 "Inter", sans-serif; color: #888; grid-row: span 2; align-self: start; padding-top: 1px; }}
+li .q {{ font-size: 11.5px; line-height: 1.35; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+li .blank {{ height: 6.6mm; border-bottom: 1px solid #999; }}
+li.w {{ grid-template-columns: 7mm 30mm minmax(0, 1fr); padding-top: 2.4mm; }}
+li.w .no {{ grid-row: auto; align-self: end; padding-bottom: 1.5mm; }}
+li.w .term {{ font: 600 15px/1.3 "Shici Serif", serif; padding-bottom: 1.5mm; }}
+li.w .term:lang(ja) {{ font-family: "Noto Serif JP", "Yu Mincho", serif; }}
+li.w .blank {{ height: 8.2mm; }}
+.keys li {{ display: block; padding: 1.2mm 0; border-bottom: 1px dotted #ccc; font: 600 13px/1.35 "Shici Serif", serif; white-space: nowrap; overflow: hidden; }}
+.keys li .no {{ display: inline-block; width: 8mm; font: 500 10px "Inter", sans-serif; color: #999; }}
+.keys li .rd {{ font: 400 11px "Noto Sans JP", sans-serif; color: #555; margin-left: 2mm; }}
+.keys li .g {{ display: block; margin-left: 8mm; font: 400 10.5px/1.4 "Noto Sans SC", sans-serif; color: #666; overflow: hidden; text-overflow: ellipsis; }}
+footer {{ margin-top: auto; padding-top: 3mm; font-size: 9.5px; color: #aaa; text-align: right; }}
+</style></head><body>{"".join(pages)}</body></html>"""
+
+
 class Core:
     def __init__(self, data_dir: Path | str | None = None, dictionary: Dictionary | None = None, clock=time.time):
         self.dir = Path(data_dir) if data_dir else user_data_dir()
@@ -145,6 +216,9 @@ class Core:
         if "seq" not in {r[1] for r in self.db.execute("PRAGMA table_info(items)")}:
             # 1.1.5：自己导入 / 添加的词记下先后顺序（导入的词表按文件里的顺序学）
             self.db.execute("ALTER TABLE items ADD COLUMN seq INTEGER NOT NULL DEFAULT 0")
+        if "dir" not in {r[1] for r in self.db.execute("PRAGMA table_info(items)")}:
+            # 1.3.0：考察方式。0 看单词想意思 / 1 看释义拼写单词 / 2 两种轮流
+            self.db.execute("ALTER TABLE items ADD COLUMN dir INTEGER NOT NULL DEFAULT 0")
         self.settings = dict(DEFAULTS)
         for r in self.db.execute("SELECT k, v FROM settings"):
             if r["k"] in DEFAULTS:
@@ -170,6 +244,7 @@ class Core:
         self.display_ok = None     # 桌面外壳注入：界面已经正常画出来（参数：网页用的显卡名）
         self.display_reverted = False  # 上次的画面设置没能正常打开，这次已自动换回默认
         self.url_opener = None  # 桌面外壳注入：url_opener(url) 用系统浏览器打开网页
+        self.pdf_maker = None   # 桌面外壳注入：pdf_maker(html) -> PDF 文件内容（听写纸用网页引擎排版后存成 PDF）
         self.device_name = ""   # 局域网同步时给对方看的设备名；空 = 用电脑名
         from .lansync import LanSync
         self.sync = LanSync(self)
@@ -229,12 +304,12 @@ class Core:
             "definition": it["definition"] if it["definition"] is not None else (entry or {}).get("translation", ""),
             "auto_def": it["definition"] is None and bool((entry or {}).get("auto")),
             "domain": (entry or {}).get("domain") if it["definition"] is None else None,
-            "note": it["note"], "suspended": bool(it["suspended"]),
+            "note": it["note"], "suspended": bool(it["suspended"]), "dir": it["dir"],
         }
         if full:
             mine = json.loads(it["examples"] or "[]")
             out["my_examples"] = mine
-            out["examples"] = mine + self.dict.examples(it["lang"], (entry or {}).get("word", it["term"]))
+            out["examples"] = mine + self._examples(it["lang"], (entry or {}).get("word", it["term"]))
             out["custom_definition"] = it["definition"] is not None
             out["sources"] = self._source_titles(it["id"])
             if it["lang"] == "en":
@@ -307,7 +382,9 @@ class Core:
         unseen = q("SELECT COUNT(*) FROM items i LEFT JOIN cards c ON c.item_id=i.id WHERE c.item_id IS NULL AND i.suspended=0")
         cap = int(self.settings["review_per_day"])
         review = review_due if cap <= 0 else min(review_due, max(0, cap - review_done))
-        new = min(unseen, max(0, int(self.settings["new_per_day"]) - new_done))
+        day, extra = (self.settings.get("extra_new") or [0, 0])[:2]
+        extra = int(extra) if int(day) == int(start) else 0
+        new = min(unseen, max(0, int(self.settings["new_per_day"]) + extra - new_done))
         done = q("SELECT COUNT(*) FROM logs WHERE ts>=?", start)
         return {"new": new, "learning": learning, "review": review, "done": done,
                 "total": new + learning + review, "unseen": unseen}
@@ -401,13 +478,98 @@ class Core:
         return {"undone": True, "card": self._card_payload(it, card, now), "counts": self._counts(now),
                 "can_undo": bool(self._undo)}
 
-    def api_practice(self, p: dict) -> dict:
-        """自由拼写练习：从学过的词里随机抽，不影响复习安排。"""
-        n = max(1, min(100, int(p.get("n") or 20)))
+    # 自由拼写的范围：学过的 / 今天学的 / 最近 7 天 / 容易错的 / 还没学的 / 全部
+    PRACTICE_SCOPES = ("learned", "today", "week", "weak", "spell", "new", "all")
+
+    def _practice_where(self, scope: str, source: str | None) -> tuple[str, list]:
         now = self.clock()
-        rows = self.db.execute(
-            "SELECT i.* FROM items i JOIN cards c ON c.item_id=i.id WHERE i.suspended=0 ORDER BY random() LIMIT ?", (n,)).fetchall()
+        conds = {
+            "learned": "c.item_id IS NOT NULL",
+            "today": "c.item_id IS NOT NULL AND c.last_review >= ?",
+            "week": "c.item_id IS NOT NULL AND c.last_review >= ?",
+            "weak": "c.item_id IS NOT NULL AND (c.lapses > 0 OR c.difficulty >= 7 OR c.state IN (%d,%d))" % (LEARNING, RELEARNING),
+            "spell": "i.dir>0",
+            "new": "c.item_id IS NULL",
+            "all": "1=1",
+        }
+        where, args = ["i.suspended=0", conds.get(scope, conds["learned"])], []
+        if scope == "today":
+            args.append(self._day_start(now))
+        elif scope == "week":
+            args.append(self._day_start(now) - 6 * 86400)
+        if source:
+            where.append("i.id IN (SELECT item_id FROM item_sources WHERE source=?)")
+            args.append(source)
+        return f"FROM items i LEFT JOIN cards c ON c.item_id=i.id WHERE {' AND '.join(where)}", args
+
+    def api_practice_options(self, p: dict) -> dict:
+        """自由拼写的选择页：可选的词书 / 词表，以及所选词书里每种范围各有多少个词。"""
+        src = p.get("source") or None
+        counts = {}
+        for sc in self.PRACTICE_SCOPES:
+            base, args = self._practice_where(sc, src)
+            counts[sc] = self.db.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
+        titles = {b["id"]: b["title"] for b in self.dict.books()}
+        sources = []
+        for r in self.db.execute("SELECT s.source, COUNT(*) n FROM item_sources s JOIN items i ON i.id=s.item_id "
+                                 "WHERE i.suspended=0 GROUP BY s.source ORDER BY s.source"):
+            k = r["source"]
+            t = titles.get(k[5:], k[5:]) if k.startswith("book:") else (k.split(":", 1)[1] if ":" in k else "自己添加的词")
+            sources.append({"id": k, "title": t, "count": r["n"]})
+        return {"counts": counts, "sources": sources}
+
+    def api_practice(self, p: dict) -> dict:
+        """自由拼写练习：按选的范围抽词，不影响复习安排。
+        ids：词库里选中的词；否则 scope（见 PRACTICE_SCOPES）+ source（某本词书 / 词表）；
+        或者 lib=True 时用词库当前的筛选条件（q / filter / source）。n=0 表示范围里的全部（最多 500 个）。"""
+        n = int(p.get("n") if p.get("n") is not None else 20)
+        n = 500 if n <= 0 else max(1, min(500, n))
+        now = self.clock()
+        ids = [int(i) for i in (p.get("ids") or [])][:2000]
+        if ids:
+            marks = ",".join("?" * len(ids))
+            rows = self.db.execute(f"SELECT i.* FROM items i WHERE i.id IN ({marks}) AND i.suspended=0", ids).fetchall()
+        elif p.get("lib"):
+            base, args = self._items_where(p)
+            rows = self.db.execute(f"SELECT i.* {base} AND i.suspended=0", args).fetchall()
+        else:
+            scope = p.get("scope") if p.get("scope") in self.PRACTICE_SCOPES else "learned"
+            base, args = self._practice_where(scope, p.get("source") or None)
+            if scope == "weak":  # 容易错的：忘得多、难度高的排前面，再在前面一段里打乱
+                rows = self.db.execute(f"SELECT i.* {base} ORDER BY c.lapses DESC, c.difficulty DESC LIMIT ?", args + [n * 2]).fetchall()
+            else:
+                rows = self.db.execute(f"SELECT i.* {base} ORDER BY random() LIMIT ?", args + [n]).fetchall()
+        rows = list(rows)
+        random.shuffle(rows)
+        rows = rows[:n]
         return {"cards": [self._card_payload(it, None, now) | {"is_new": False} for it in rows]}
+
+    def api_ambient(self, p: dict) -> dict:
+        """闲时看词：学过的词里，快忘了的（到期早的、忘过的）排前面，再掺一些随机的；还没学过词时从新词里取。"""
+        n = max(10, min(300, int(p.get("n") or 120)))
+        now = int(self.clock())
+        risky = self.db.execute(
+            "SELECT i.* FROM items i JOIN cards c ON c.item_id=i.id WHERE i.suspended=0 "
+            "ORDER BY (c.due - ?) / (COALESCE(c.stability, 1) + 1.0) + (CASE WHEN c.lapses > 0 THEN -1 ELSE 0 END) LIMIT ?",
+            (now, n // 2)).fetchall()
+        seen = {r["id"] for r in risky}
+        rest = [r for r in self.db.execute(
+            "SELECT i.* FROM items i JOIN cards c ON c.item_id=i.id WHERE i.suspended=0 ORDER BY random() LIMIT ?", (n,)).fetchall()
+            if r["id"] not in seen][: n - len(risky)]
+        rows, learned = risky + rest, True
+        if not rows:
+            learned = False
+            rows = self.db.execute(
+                "SELECT i.* FROM items i LEFT JOIN cards c ON c.item_id=i.id WHERE c.item_id IS NULL AND i.suspended=0 "
+                "ORDER BY i.prio, i.shuffle LIMIT ?", (n,)).fetchall()
+        random.shuffle(rows)
+        out = []
+        for it in rows:
+            w = self._resolve(it, full=True)
+            ex = next((e for e in (w.get("examples") or []) if e.get("en") and e.get("zh") and len(e["en"]) <= 90), None)
+            out.append({"id": w["id"], "term": w["term"], "lang": w["lang"], "reading": w.get("reading") or "",
+                        "definition": w.get("definition") or "", "example": ex})
+        return {"words": out, "learned": learned}
 
     # ------------------------------------------------------------ 首页
     def api_home(self, p: dict) -> dict:
@@ -418,7 +580,7 @@ class Core:
         # 打开首页时，在后台把今天要复习的词的例句发音先下好（最多 60 个词），复习时就不用等
         due = self.db.execute("SELECT i.lang, i.term, i.examples FROM cards c JOIN items i ON i.id=c.item_id AND i.suspended=0 "
                               "WHERE c.due < ? ORDER BY c.due LIMIT 60", (self._day_start(now) + 86400,)).fetchall()
-        self._prefetch_examples([{"lang": r["lang"], "examples": json.loads(r["examples"] or "[]") + self.dict.examples(r["lang"], r["term"])}
+        self._prefetch_examples([{"lang": r["lang"], "examples": json.loads(r["examples"] or "[]") + self._examples(r["lang"], r["term"])}
                                  for r in due])
         return {"counts": self._counts(now), "streak": s["streak"], "today": s["today"], "states": s["states"],
                 "retention": s["retention"], "forecast": s["forecast"][:7], "next_due": nxt, "now": int(now),
@@ -437,9 +599,234 @@ class Core:
         for b in self.dict.books():
             st = stat.get("book:" + b["id"])
             books.append(dict(b, enabled=st is not None, **(st or {"in_plan": 0, "learned": 0, "mature": 0})))
-        lists = [dict(id=k, title=k.split(":", 1)[1] if ":" in k else "自己添加的词", **v)
-                 for k, v in sorted(stat.items()) if not k.startswith("book:")]
+        for (k,) in self.db.execute("SELECT source FROM user_lists"):
+            stat.setdefault(k, {"in_plan": 0, "learned": 0, "mature": 0})
+        paused = {r[0]: r[1] for r in self.db.execute(
+            "SELECT s.source, MIN(i.suspended) FROM item_sources s JOIN items i ON i.id=s.item_id GROUP BY s.source")}
+        lists = [dict(id=k, title=self._list_title(k), paused=bool(paused.get(k)), **v)
+                 for k, v in sorted(stat.items(), key=lambda kv: (kv[0] != "manual", kv[0])) if not k.startswith("book:")]
         return {"books": books, "lists": lists}
+
+    @staticmethod
+    def _list_title(src: str) -> str:
+        return src.split(":", 1)[1] if src.startswith("list:") else "自己添加的词"
+
+    # ------------------------------------------------------------ 我的词表：新建、重命名、复制、合并、删除、暂停、加词 / 移出
+    def _list_id(self, p: dict, key: str = "id") -> str:
+        src = p.get(key) or ""
+        if src != "manual" and not src.startswith("list:"):
+            raise ApiError("只能操作自己的词表")
+        return src
+
+    def _list_name(self, name: str) -> str:
+        name = " ".join((name or "").split())[:40]
+        if not name:
+            raise ApiError("请输入词表名称")
+        if name == "自己添加的词":
+            raise ApiError("这个名字留给「自己添加的词」了，换一个吧")
+        src = "list:" + name
+        if self.db.execute("SELECT 1 FROM item_sources WHERE source=? UNION SELECT 1 FROM user_lists WHERE source=?", (src, src)).fetchone():
+            raise ApiError(f"已经有叫「{name}」的词表了")
+        return src
+
+    def _list_items(self, src: str) -> list[int]:
+        return [r[0] for r in self.db.execute("SELECT item_id FROM item_sources WHERE source=?", (src,))]
+
+    def _member_event(self, ids: list[int], src: str, val: int) -> None:
+        ts = int(self.clock())
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            rows = self.db.execute(f"SELECT lang, term FROM items WHERE id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+            self.db.executemany("REPLACE INTO sync_events(kind, key, val, ts) VALUES('member', ?, ?, ?)",
+                                [(f"{r['lang']}\t{r['term']}\t{src}", val, ts) for r in rows])
+
+    def _adopt_orphans(self, ids: list[int]) -> int:
+        """这些词里已经不在任何词书 / 词表里的（还没被删掉的），放回「自己添加的词」，免得在词库里找不到"""
+        n = 0
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            n += self.db.execute(f"INSERT OR IGNORE INTO item_sources(item_id, source) SELECT i.id, 'manual' FROM items i "
+                                 f"WHERE i.id IN ({','.join('?' * len(chunk))}) "
+                                 "AND NOT EXISTS (SELECT 1 FROM item_sources s WHERE s.item_id=i.id)", chunk).rowcount
+        return n
+
+    def api_list_create(self, p: dict) -> dict:
+        src = self._list_name(p.get("name"))
+        self.db.execute("INSERT OR IGNORE INTO user_lists(source, created) VALUES(?,?)", (src, int(self.clock())))
+        self._event("source", src, 1)
+        self.db.commit()
+        return {"id": src, "title": self._list_title(src)}
+
+    def _copy_members(self, frm: str, to: str) -> int:
+        n = self.db.execute("INSERT OR IGNORE INTO item_sources(item_id, source) SELECT item_id, ? FROM item_sources WHERE source=?",
+                            (to, frm)).rowcount
+        self._member_event(self._list_items(to), to, 1)
+        return n
+
+    def api_list_rename(self, p: dict) -> dict:
+        old = self._list_id(p)
+        new = self._list_name(p.get("name"))
+        self._copy_members(old, new)
+        self.db.execute("DELETE FROM item_sources WHERE source=?", (old,))
+        self.db.execute("DELETE FROM user_lists WHERE source=?", (old,))
+        self.db.execute("INSERT OR IGNORE INTO user_lists(source, created) VALUES(?,?)", (new, int(self.clock())))
+        self._event("source", old, 0)
+        self._event("source", new, 1)
+        self.db.commit()
+        return {"id": new, "title": self._list_title(new)}
+
+    def api_list_copy(self, p: dict) -> dict:
+        """复制词表；也可以把一本内置词书复制成自己的词表（之后可以随便增删）"""
+        frm = p.get("id") or ""
+        if not (frm == "manual" or frm.startswith("list:") or frm.startswith("book:")):
+            raise ApiError("没有这个词表")
+        new = self._list_name(p.get("name"))
+        self.db.execute("INSERT OR IGNORE INTO user_lists(source, created) VALUES(?,?)", (new, int(self.clock())))
+        n = self._copy_members(frm, new)
+        self.db.execute(f"UPDATE items SET prio=0 WHERE id IN (SELECT item_id FROM item_sources WHERE source=?)", (new,))
+        self._event("source", new, 1)
+        self.db.commit()
+        return {"id": new, "title": self._list_title(new), "count": n}
+
+    def api_list_merge(self, p: dict) -> dict:
+        frm, to = self._list_id(p), self._list_id(p, "into")
+        if frm == to:
+            raise ApiError("不能合并到自己")
+        n = self._copy_members(frm, to)
+        self.db.execute("DELETE FROM item_sources WHERE source=?", (frm,))
+        self.db.execute("DELETE FROM user_lists WHERE source=?", (frm,))
+        self._event("source", frm, 0)
+        self.db.commit()
+        return {"moved": n, "into": to, "title": self._list_title(to)}
+
+    def api_list_delete(self, p: dict) -> dict:
+        """删除词表。words=keep：词留着，放进「自己添加的词」；words=delete：没学过的词一起删掉，学过的留着"""
+        src = self._list_id(p)
+        keep = p.get("words") != "delete"
+        ids = self._list_items(src)
+        self.db.execute("DELETE FROM user_lists WHERE source=?", (src,))
+        if keep:
+            self.db.execute("DELETE FROM item_sources WHERE source=?", (src,))
+            if src != "manual":
+                self._adopt_orphans(ids)
+            self._event("source", src, 0)
+            self.db.commit()
+            return {"removed": 0, "kept": len(ids)}
+        self._event("source", src, 0)
+        r = self._remove_source(src)
+        if src != "manual":
+            self._adopt_orphans(ids)  # 学过的词不丢：放进「自己添加的词」
+        self.db.commit()
+        return r
+
+    def api_list_pause(self, p: dict) -> dict:
+        """暂停 / 继续学一个词表：把里面的词搁置起来（不出新词、也不复习），词和进度都留着"""
+        src = p.get("id") or ""
+        on = bool(p.get("paused"))
+        ids = self._list_items(src)
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            self.db.execute(f"UPDATE items SET suspended=? WHERE id IN ({','.join('?' * len(chunk))})", [1 if on else 0] + chunk)
+        self.db.commit()
+        return {"count": len(ids), "paused": on}
+
+    def api_list_members(self, p: dict) -> dict:
+        """把选中的词加入（op=add）或移出（op=remove）一个词表。移出后不在任何词书 / 词表里的词放进「自己添加的词」，不会被删掉"""
+        src = p.get("id") or ""
+        if p.get("new_name"):
+            src = self.api_list_create({"name": p["new_name"]})["id"]
+        src = self._list_id({"id": src})
+        ids = [int(i) for i in (p.get("ids") or [])][:50000]
+        op = p.get("op") or "add"
+        n = 0
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            m = ",".join("?" * len(chunk))
+            if op == "add":
+                n += self.db.execute(f"INSERT OR IGNORE INTO item_sources(item_id, source) SELECT id, ? FROM items WHERE id IN ({m})",
+                                     [src] + chunk).rowcount
+                self.db.execute(f"UPDATE items SET prio=0 WHERE id IN ({m})", chunk)
+            else:
+                n += self.db.execute(f"DELETE FROM item_sources WHERE source=? AND item_id IN ({m})", [src] + chunk).rowcount
+        self._member_event(ids, src, 1 if op == "add" else 0)
+        if op != "add":
+            self._adopt_orphans(ids)
+        self.db.commit()
+        return {"count": n, "id": src, "title": self._list_title(src)}
+
+    # ------------------------------------------------------------ 考察方式：看单词想意思 / 看释义拼写 / 两种轮流
+    def api_items_dir(self, p: dict) -> dict:
+        d = int(p.get("dir") or 0)
+        if d not in (0, 1, 2):
+            raise ApiError("不认识的考察方式")
+        ids = [int(i) for i in (p.get("ids") or [])][:50000]
+        ts = int(self.clock())
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            m = ",".join("?" * len(chunk))
+            self.db.execute(f"UPDATE items SET dir=? WHERE id IN ({m})", [d] + chunk)
+            rows = self.db.execute(f"SELECT lang, term FROM items WHERE id IN ({m})", chunk).fetchall()
+            self.db.executemany("REPLACE INTO sync_events(kind, key, val, ts) VALUES('dir', ?, ?, ?)",
+                                [(f"{r['lang']}\t{r['term']}", d, ts) for r in rows])
+        self.db.commit()
+        return {"count": len(ids), "dir": d}
+
+    # ------------------------------------------------------------ 今天再学一组新词
+    def api_extra_new(self, p: dict) -> dict:
+        now = self.clock()
+        start = int(self._day_start(now))
+        n = max(1, min(500, int(p.get("n") or self.settings["new_per_day"] or 20)))
+        day, extra = (self.settings.get("extra_new") or [0, 0])[:2]
+        extra = (int(extra) if int(day) == start else 0) + n
+        self.settings["extra_new"] = [start, extra]
+        self.db.execute("REPLACE INTO settings(k, v) VALUES('extra_new', ?)", (json.dumps([start, extra]),))
+        self.db.commit()
+        return {"extra": extra, "counts": self._counts(now)}
+
+    # ------------------------------------------------------------ 快速过词书：认识的直接标掉，不认识的优先学
+    def api_quick_list(self, p: dict) -> dict:
+        src = p.get("source") or None
+        n = max(10, min(200, int(p.get("n") or 50)))
+        where, args = ["c.item_id IS NULL", "i.suspended=0"], []
+        if src:
+            where.append("i.id IN (SELECT item_id FROM item_sources WHERE source=?)")
+            args.append(src)
+        skip = [int(x) for x in (p.get("skip") or [])][:5000]
+        if skip:  # 这次已经过过的（不认识的那些还是新词）
+            where.append(f"i.id NOT IN ({','.join(map(str, skip))})")
+        order = {"random": "i.shuffle", "alpha": "i.term COLLATE NOCASE"}.get(
+            self.settings["order"], "CASE WHEN i.prio=0 THEN (CASE WHEN i.seq>0 THEN i.seq ELSE i.id END) ELSE i.rank END")
+        base = f"FROM items i LEFT JOIN cards c ON c.item_id=i.id WHERE {' AND '.join(where)}"
+        total = self.db.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
+        rows = self.db.execute(f"SELECT i.* {base} ORDER BY i.prio, {order}, i.id LIMIT ?", args + [n]).fetchall()
+        return {"total": total, "words": [{k: v for k, v in self._resolve(r).items() if k in ("id", "lang", "term", "reading", "definition")}
+                                          for r in rows]}
+
+    def api_quick_mark(self, p: dict) -> dict:
+        """known=True：认识，当作已经掌握，过一段时间（几周后）再复习确认；known=False：不认识，排到前面先学。
+        这里记的不算“今天学的新词”。"""
+        item_id = int(p["id"])
+        if not self.db.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
+            raise ApiError("词条不存在")
+        if not p.get("known"):
+            base = self.db.execute("SELECT MAX(MAX(seq), MAX(id)) FROM items").fetchone()[0] or 0
+            self.db.execute("UPDATE items SET prio=0, seq=? WHERE id=? AND prio!=0", (base + 1, item_id))
+            self.db.commit()
+            return {"ok": True}
+        if self.db.execute("SELECT 1 FROM cards WHERE item_id=?", (item_id,)).fetchone():
+            return {"ok": True}
+        now = self.clock()
+        card = self.srs.review(None, 4, now)
+        self.db.execute(
+            "REPLACE INTO cards(item_id, state, due, stability, difficulty, data, reps, lapses, first_review, last_review) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (item_id, int(card.state), int(card.due.timestamp()), card.stability, card.difficulty, card.to_json(), 1, 0, int(now), int(now)))
+        cur = self.db.execute(
+            "INSERT INTO logs(item_id, ts, rating, mode, elapsed_ms, state_before, was_new, prev) VALUES(?,?,?,?,?,?,?,?)",
+            (item_id, int(now), 4, "check", 0, NEW, 0, None))
+        self.db.commit()
+        self._undo = (self._undo + [cur.lastrowid])[-50:]
+        return {"ok": True, "due": int(card.due.timestamp())}
 
     def api_book_enable(self, p: dict) -> dict:
         b = self.dict.book(p.get("id", ""))
@@ -482,6 +869,7 @@ class Core:
             "mature": f"c.state={REVIEW} AND c.stability>={MATURE_DAYS} AND i.suspended=0",
             "suspended": "i.suspended=1",
             "learned": "c.item_id IS NOT NULL",
+            "spell": "i.dir>0",
         }
         f = p.get("filter") or "all"
         picked = [conds[k] for k in ([f] if isinstance(f, str) else f) if k in conds]
@@ -584,6 +972,8 @@ class Core:
         if "suspended" in p:
             sets.append("suspended=?")
             args.append(1 if p["suspended"] else 0)
+        if "dir" in p:
+            self.api_items_dir({"ids": [item_id], "dir": p["dir"]})
         if sets:
             self.db.execute(f"UPDATE items SET {','.join(sets)} WHERE id=?", args + [item_id])
         if p.get("reset"):
@@ -610,8 +1000,31 @@ class Core:
         exists = bool(term) and self.db.execute(
             "SELECT 1 FROM items WHERE lang=? AND term=? COLLATE NOCASE", (lang, term)).fetchone() is not None
         return {"lang": lang, "entry": entry, "exists": exists,
-                "examples": self.dict.examples(lang, entry["word"]) if entry else [],
+                "examples": self._examples(lang, entry["word"]) if entry else [],
                 "suggest": self.dict.suggest(lang, term, 6) if len(term) >= 2 else []}
+
+    def _examples(self, lang: str, word: str, limit: int = 3) -> list[dict]:
+        """词典例句，去掉用户隐藏的"""
+        hidden = {r[0] for r in self.db.execute("SELECT sid FROM hidden_examples WHERE lang=?", (lang,))}
+        if not hidden:
+            return self.dict.examples(lang, word, limit)
+        return [e for e in self.dict.examples(lang, word, limit + 6) if e.get("sid") not in hidden][:limit]
+
+    def api_example_hide(self, p: dict) -> dict:
+        lang, sid = p.get("lang"), p.get("sid")
+        if lang not in ("en", "ja") or not isinstance(sid, int):
+            raise ApiError("这条例句不能隐藏")
+        self.db.execute("INSERT OR IGNORE INTO hidden_examples(lang, sid) VALUES(?,?)", (lang, sid))
+        self.db.commit()
+        return self.api_examples_hidden({})
+
+    def api_examples_hidden(self, p: dict) -> dict:
+        return {"count": self.db.execute("SELECT COUNT(*) FROM hidden_examples").fetchone()[0]}
+
+    def api_examples_unhide(self, p: dict) -> dict:
+        self.db.execute("DELETE FROM hidden_examples")
+        self.db.commit()
+        return {"count": 0}
 
     def api_peek(self, p: dict) -> dict:
         """例句里长按一个词：查它是什么词（英语会顺带给出原形），给气泡显示。"""
@@ -643,14 +1056,28 @@ class Core:
                "rank": entry["rank"] if entry else 0}
         if not entry and not definition:
             raise ApiError("词典里没有这个词，请填写释义")
-        added, _ = self._insert_items(lang, [row], "manual", prio=0)
-        self._event("source", "manual", 1)
+        target = p.get("list") or "manual"
+        if target != "manual" and not target.startswith("list:"):
+            target = "manual"
+        old = self.db.execute("SELECT * FROM items WHERE lang=? AND term=? COLLATE NOCASE", (lang, term)).fetchone()
+        conflict = None
+        if old and row["definition"]:  # 词库里已经有这个词，而且这次填的释义和它现在用的不一样：交给界面问一下保留哪个
+            cur = old["definition"] if old["definition"] is not None else (entry or {}).get("translation", "")
+            if not same(cur, row["definition"]):
+                conflict = {"id": old["id"], "current": cur, "given": row["definition"]}
+        if old:
+            term = old["term"]
+            row["term"] = term
+        added, _ = self._insert_items(lang, [row], target, prio=0)
+        self._event("source", target, 1)
+        if target != "manual":
+            self.db.execute("INSERT OR IGNORE INTO user_lists(source, created) VALUES(?,?)", (target, int(self.clock())))
         self._event("item", f"{lang}\t{term}", 1)  # 删掉过又加回来：告诉其他设备这个词又要了
         if p.get("note"):
             self.db.execute("UPDATE items SET note=? WHERE lang=? AND term=?", (p["note"].strip(), lang, term))
         self.db.commit()
         it = self.db.execute("SELECT id FROM items WHERE lang=? AND term=?", (lang, term)).fetchone()
-        return {"added": bool(added), "id": it["id"], "term": term}
+        return {"added": bool(added), "id": it["id"], "term": term, "conflict": conflict, "list": self._list_title(target)}
 
     def api_import_preview(self, p: dict) -> dict:
         try:
@@ -768,7 +1195,7 @@ class Core:
     def api_bootstrap(self, p: dict) -> dict:
         return {"app": APP_NAME, "version": __version__, "settings": self.settings, "data_dir": str(self.dir), "links": LINKS,
                 "desktop": self.speaker is not None,
-                "can_restart": self.restarter is not None, "android": self.android, "platform": sys.platform, "render_trial": self.render_trial, "display_reverted": self.display_reverted, "voice_packs": self.voice.pack_langs(), "user_fonts": self.fonts.list()}
+                "can_restart": self.restarter is not None, "android": self.android, "pdf": self.pdf_maker is not None, "platform": sys.platform, "render_trial": self.render_trial, "display_reverted": self.display_reverted, "voice_packs": self.voice.pack_langs(), "user_fonts": self.fonts.list()}
 
     # ------------------------------------------------------------ 字体
     def api_fonts(self, p: dict) -> dict:
@@ -984,6 +1411,49 @@ class Core:
                 pass
         return str(path)
 
+    # ------------------------------------------------------------ 听写纸
+    def _dictation(self, p: dict) -> tuple[list[dict], str]:
+        """要印在听写纸上的词：选中的那些（ids），或者词库当前的筛选结果（和列表同样的顺序）。"""
+        ids = [int(i) for i in (p.get("ids") or [])][:2000]
+        if ids:
+            marks = ",".join("?" * len(ids))
+            rows = self.db.execute(f"SELECT i.* FROM items i WHERE i.id IN ({marks})", ids).fetchall()
+            order = {v: n for n, v in enumerate(ids)}
+            rows = sorted(rows, key=lambda r: order[r["id"]])
+        else:
+            base, args = self._items_where(p)
+            sort = {"due": "c.due IS NULL, c.due, i.term COLLATE NOCASE", "added": "i.added_at DESC, i.id DESC",
+                    "hard": "c.difficulty IS NULL, c.difficulty DESC"}.get(p.get("sort"), "i.term COLLATE NOCASE")
+            rows = self.db.execute(f"SELECT i.* {base} ORDER BY {sort} LIMIT 2000", args).fetchall()
+        words = [self._resolve(r) for r in rows]
+        if p.get("shuffle"):
+            random.shuffle(words)
+        n = int(p.get("count") or 0)
+        if n > 0:
+            words = words[:n]
+        title = (p.get("title") or "").strip()[:40] or "单词听写"
+        return words, title
+
+    def api_dictation(self, p: dict) -> dict:
+        """生成听写纸（A4 网页，打印或存成 PDF）。mode：zh 看释义写单词 / word 看单词写释义。"""
+        words, title = self._dictation(p)
+        if not words:
+            raise ApiError("没有可以听写的词")
+        mode = p.get("mode") if p.get("mode") in ("zh", "word") else "zh"
+        html = dictation_html(words, title, mode, bool(p.get("answers", True)), datetime.fromtimestamp(self.clock()))
+        name = f"听写纸-{title}-{datetime.fromtimestamp(self.clock()):%m%d-%H%M}.pdf"
+        return {"html": html, "count": len(words), "filename": re.sub(r'[\\/:*?"<>|]+', "-", name)}
+
+    def api_dictation_pdf(self, p: dict) -> dict:
+        """桌面版：直接排成 PDF 交给界面保存（安卓版用系统的打印 / 另存为 PDF）。"""
+        if not self.pdf_maker:
+            raise ApiError("这个版本不能直接生成 PDF")
+        r = self.api_dictation(p)
+        data = self.pdf_maker(r["html"])
+        if not data:
+            raise ApiError("PDF 生成失败")
+        return {"filename": r["filename"], "count": r["count"], "data": base64.b64encode(data).decode("ascii")}
+
     def api_export(self, p: dict) -> dict:
         out = self.dir / "exports"
         out.mkdir(exist_ok=True)
@@ -1133,6 +1603,8 @@ class Core:
         undone = {key for (kind, key) in mine if kind == "undo"}
         gone_src = {key for (kind, key), (val, _) in mine.items() if kind == "source" and val == 0}
         gone_items = {key for (kind, key), (val, _) in mine.items() if kind == "item" and val == 0}
+        gone_member = {key for (kind, key), (val, _) in mine.items() if kind == "member" and val == 0}
+        dirs = {key: val for (kind, key), (val, _) in mine.items() if kind == "dir"}
         item_id_of = lambda key: (lambda r: r["id"] if r else None)(  # noqa: E731
             self.db.execute("SELECT id FROM items WHERE lang=? AND term=?", tuple(key.split("\t")[:2])).fetchone())
         revert: set[int] = set()  # 本机还停在“被撤销的那次复习”上的词，要换回对方的状态
@@ -1142,7 +1614,23 @@ class Core:
                 self.db.execute("DELETE FROM logs WHERE ts<=?", (ts,))
                 self._undo.clear()
             elif kind == "source" and val == 0:
+                ids0 = self._list_items(key)
                 self._remove_source(key)
+                self.db.execute("DELETE FROM user_lists WHERE source=?", (key,))
+                if key.startswith("list:"):
+                    self._adopt_orphans(ids0)
+            elif kind == "source" and val == 1 and key.startswith("list:"):
+                self.db.execute("INSERT OR IGNORE INTO user_lists(source, created) VALUES(?,?)", (key, ts))
+            elif kind == "member" and val == 0:
+                lang_, term_, src_ = (key.split("\t") + ["", "", ""])[:3]
+                iid = item_id_of(f"{lang_}\t{term_}")
+                if iid:
+                    self.db.execute("DELETE FROM item_sources WHERE item_id=? AND source=?", (iid, src_))
+                    self._adopt_orphans([iid])
+            elif kind == "dir":
+                iid = item_id_of(key)
+                if iid:
+                    self.db.execute("UPDATE items SET dir=? WHERE id=?", (val, iid))
             elif kind == "item" and val == 0:
                 iid = item_id_of(key)
                 row = iid and self.db.execute("SELECT i.added_at, c.last_review FROM items i LEFT JOIN cards c ON c.item_id=i.id "
@@ -1187,8 +1675,10 @@ class Core:
             item_id = row["id"]
             ids.append(item_id)
             for s in sources:
-                if s not in gone_src:
+                if s not in gone_src and f"{key}\t{s}" not in gone_member:
                     self.db.execute("INSERT OR IGNORE INTO item_sources VALUES(?,?)", (item_id, s))
+            if key in dirs:
+                self.db.execute("UPDATE items SET dir=? WHERE id=?", (dirs[key], item_id))
             local = self.db.execute("SELECT last_review FROM cards WHERE item_id=?", (item_id,)).fetchone()
             stuck = item_id in revert or (local is not None and f"{key}\t{local['last_review']}" in undone)
             newer = local is None or stuck or (card is not None and card[5] > local["last_review"])

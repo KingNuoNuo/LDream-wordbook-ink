@@ -1082,3 +1082,32 @@
     min-width: 0; padding: 0; font-size: 10px; text-align: center;
   }
 }
+
+/* ---------- 21. v1.2.0「闲时看词」在墨水屏上的外观 ----------
+   上游是纯黑底 + 暗灰字（为 OLED 防烧屏设计的），电子纸只有黑白两级，
+   这里翻成白纸黑字；零动画、1px 细线、按钮 44dp 触控区照旧。 */
+:root[data-eink="on"] .ambient {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  background: var(--paper); color: var(--ink); animation: none; cursor: default;
+}
+:root[data-eink="on"] .amb-clock,
+:root[data-eink="on"] .amb-reading,
+:root[data-eink="on"] .amb-def,
+:root[data-eink="on"] .amb-ex,
+:root[data-eink="on"] .amb-ex .src,
+:root[data-eink="on"] .amb-foot,
+:root[data-eink="on"] .amb-hint { color: var(--ink); }
+:root[data-eink="on"] .amb-term { color: var(--ink); }
+:root[data-eink="on"] .amb-card { transition: none; }
+:root[data-eink="on"] .amb-card.out { opacity: 1; transition: none; }
+:root[data-eink="on"] .amb-ex { border-top: 1px solid var(--ink); }
+:root[data-eink="on"] .amb-hint { transition: none; }
+:root[data-eink="on"] .amb-hint.gone { opacity: 1; }
+:root[data-eink="on"] .amb-bar { transition: none; }
+:root[data-eink="on"] .ambient.show-bar .amb-bar { transform: translate(-50%, 0); }
+:root[data-eink="on"] .amb-btn {
+  height: 44px; min-width: 44px; border: 1px solid var(--ink);
+  background: var(--paper); color: var(--ink); border-radius: var(--eink-r);
+}
+:root[data-eink="on"] .amb-btn:active { background: var(--ink); color: var(--paper); }
+:root[data-eink="on"] .amb-link { color: var(--ink); }

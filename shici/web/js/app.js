@@ -11,6 +11,8 @@ const routes = {
   library: () => import("./pages/library.js"),
   stats: () => import("./pages/stats.js"),
   settings: () => import("./pages/settings.js"),
+  ambient: () => import("./pages/ambient.js"),
+  check: () => import("./pages/check.js"),
 };
 
 export const app = { settings: {}, info: {}, keyHandler: null, backHook: null };  // backHook：页面自己处理返回键（比如退出多选）
@@ -27,12 +29,32 @@ export function applySettings(s) {
   app.lookReady = true;
 }
 
+// 墨水屏只有白纸一种外观：ambient.js 退出息屏时会调 restoreBars 恢复系统栏，
+// 这里固定回白底即可，不再计算明暗 / 主题色（v1.2.0 的 isDarkMode 已随换肤一起移除）。
+export const restoreBars = () => {
+  if (window.ShiciAndroid) try { window.ShiciAndroid.setBars("#FFFFFF", "#FFFFFF", false); } catch { /* 旧版外壳没有这个方法 */ }
+};
 // 长单词自动缩小到一行：页面里新出现的单词、窗口大小变化时都量一次
 let fitT = 0;
 const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => requestAnimationFrame(() => fitTerms()), 30); };
 new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches(".term") || n.querySelector?.(".term"))))) refit(); })
   .observe(document.body, { childList: true, subtree: true });
 addEventListener("resize", refit);
+// 手机上弹出输入法时窗口会变矮：给 <html> 加上 kb-open，手机版样式据此收起底部标签栏、把拼写页挤紧，按钮不被输入法挡住
+let tallest = 0, tallW = 0;
+const kbCheck = () => {
+  const w = innerWidth, hgt = innerHeight;
+  if (w !== tallW) { tallW = w; tallest = hgt; }   // 转屏：重新记
+  tallest = Math.max(tallest, hgt);
+  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "");
+  const open = typing && hgt < tallest * 0.78;
+  document.documentElement.classList.toggle("kb-open", open);
+  // 输入法弹出后，正在填的输入框要露出来（比如添加单词时候选词很多，把下面的输入框挤到了输入法后面）
+  if (open) requestAnimationFrame(() => document.activeElement?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+};
+addEventListener("resize", kbCheck);
+document.addEventListener("focusin", () => setTimeout(kbCheck, 60));
+document.addEventListener("focusout", () => setTimeout(kbCheck, 60));
 document.fonts?.ready.then(refit);
 // 安卓返回键：先关最上面的弹窗/抽屉，再回到“今日”；已经在“今日”时返回 false，由外壳把程序退到后台
 window.__shiciBack = () => {
@@ -108,7 +130,7 @@ document.addEventListener("dragstart", (e) => { if (e.target.closest?.("a, img, 
 for (const t of ["dragover", "drop"]) document.addEventListener(t, (e) => { if (!e.target.closest?.(".drop")) e.preventDefault(); });
 
 document.addEventListener("keydown", (e) => {
-  if (layerOpen()) return;
+  if (layerOpen() || e.isComposing) return;   // 日文/中文输入法正在选字时按回车只是确认输入，不当作“确认答案”
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if (app.keyHandler?.(e, typing)) e.preventDefault();
 });

@@ -706,3 +706,92 @@ def test_sync_merge_events(core, tmp_path):
     sync(other, core)
     assert count(core, "cards") == count(other, "cards") == 0 and count(core, "logs") == 0
     other.close()
+
+
+def test_dictation_and_ambient(core):
+    core.api_book_enable({"id": "cet4", "on": True}) if hasattr(core, "api_book_enable") else None
+    r = core.api_dictation({"mode": "zh", "count": 45, "shuffle": False, "title": "测试/标题"})
+    assert r["count"] <= 45 and "<ol class=\"sheet\">" in r["html"] and r["filename"].endswith(".pdf") and "/" not in r["filename"]
+    assert r["html"].count('class="page') >= 2 or r["count"] <= 40
+    a = core.api_ambient({"n": 20})
+    assert "words" in a and all({"term", "lang", "definition"} <= set(w) for w in a["words"])
+
+
+def test_practice_scopes(core):
+    o = core.api_practice_options({})
+    assert set(o["counts"]) == set(core.PRACTICE_SCOPES)
+    for sc in core.PRACTICE_SCOPES:
+        r = core.api_practice({"scope": sc, "n": 5})
+        assert len(r["cards"]) <= min(5, o["counts"][sc])
+    assert core.api_practice({"ids": [], "lib": True, "n": 0})["cards"] is not None
+
+
+def test_lists_manage_and_sync(core, tmp_path):
+    """#5：自己的词表不能一点就删光；新建 / 重命名 / 复制 / 合并 / 加词移出；改动能同步到另一台设备"""
+    for w in ("apple", "banana", "cherry"):
+        core.call("add_word", {"term": w})
+    mine = lambda c, src: {r[0] for r in c.db.execute(  # noqa: E731
+        "SELECT i.term FROM items i JOIN item_sources s ON s.item_id=i.id WHERE s.source=?", (src,))}
+    # 暂停 / 继续
+    core.call("list_pause", {"id": "manual", "paused": True})
+    assert next(x for x in core.call("books")["lists"] if x["id"] == "manual")["paused"]
+    core.call("list_pause", {"id": "manual", "paused": False})
+    # 新建空词表、加词、加词时直接放进词表
+    r = core.call("list_create", {"name": "阅读"})
+    assert any(x["id"] == r["id"] and x["in_plan"] == 0 for x in core.call("books")["lists"])
+    ids = [r0[0] for r0 in core.db.execute("SELECT id FROM items WHERE term IN ('apple','banana')")]
+    core.call("list_members", {"id": "list:阅读", "ids": ids, "op": "add"})
+    core.call("add_word", {"term": "dog", "list": "list:阅读"})
+    assert mine(core, "list:阅读") == {"apple", "banana", "dog"}
+    # 已有的词填了不同的释义：返回冲突让界面问
+    c = core.call("add_word", {"term": "apple", "definition": "我自己的释义"})
+    assert c["conflict"] and c["conflict"]["given"] == "我自己的释义"
+    # 移出词表：不在别处的词放回「自己添加的词」，不删
+    dog = core.db.execute("SELECT id FROM items WHERE term='dog'").fetchone()[0]
+    core.call("list_members", {"id": "list:阅读", "ids": [dog], "op": "remove"})
+    assert "dog" in mine(core, "manual") and "dog" not in mine(core, "list:阅读")
+    # 重命名、复制、合并
+    core.call("list_rename", {"id": "list:阅读", "name": "生词"})
+    assert mine(core, "list:生词") == {"apple", "banana"} and not mine(core, "list:阅读")
+    core.call("list_copy", {"id": "list:生词", "name": "副本"})
+    assert mine(core, "list:副本") == {"apple", "banana"}
+    core.call("list_merge", {"id": "list:副本", "into": "manual"})
+    assert not mine(core, "list:副本")
+    # 同步到另一台设备
+    other = Core(tmp_path / "phone", clock=core.clock)
+    sync = lambda a, b: (b._merge_progress(a._progress_payload()), a._merge_progress(b._progress_payload()))  # noqa: E731
+    sync(core, other)
+    assert mine(other, "list:生词") == {"apple", "banana"}
+    banana = core.db.execute("SELECT id FROM items WHERE term='banana'").fetchone()[0]
+    core.clock_obj.add(minutes=1)
+    core.call("list_members", {"id": "list:生词", "ids": [banana], "op": "remove"})
+    core.call("items_dir", {"ids": [banana], "dir": 1})
+    sync(core, other)
+    assert mine(other, "list:生词") == {"apple"}
+    assert other.db.execute("SELECT dir FROM items WHERE term='banana'").fetchone()[0] == 1
+    # 删除词表（词留着）：词都还在
+    core.call("list_delete", {"id": "list:生词", "words": "keep"})
+    assert core.db.execute("SELECT COUNT(*) FROM items WHERE term IN ('apple','banana','cherry','dog')").fetchone()[0] == 4
+    sync(core, other)
+    assert other.db.execute("SELECT COUNT(*) FROM items WHERE term IN ('apple','banana','cherry','dog')").fetchone()[0] == 4
+    other.close()
+
+
+def test_extra_new_and_quick_check(core):
+    core.call("settings_set", {"new_per_day": 2})
+    core.call("book_enable", {"id": "cet4"})
+    seen = 0
+    while (n := core.call("next"))["card"] and n["card"]["is_new"] and seen < 10:
+        core.call("answer", {"id": n["card"]["id"], "rating": 4}); seen += 1
+    assert core.call("next")["counts"]["new"] == 0
+    r = core.call("extra_new", {"n": 3})
+    assert r["counts"]["new"] == 3
+    q = core.call("quick_list", {"source": "book:cet4", "n": 10})
+    w0, w1 = q["words"][0], q["words"][1]
+    core.call("quick_mark", {"id": w0["id"], "known": True})
+    core.call("quick_mark", {"id": w1["id"], "known": False})
+    assert core.db.execute("SELECT 1 FROM cards WHERE item_id=?", (w0["id"],)).fetchone()
+    assert core.db.execute("SELECT prio FROM items WHERE id=?", (w1["id"],)).fetchone()[0] == 0
+    assert core.call("next")["counts"]["new"] == 3   # 快速过词标的“认识”不占今天的新词数
+    q2 = core.call("quick_list", {"source": "book:cet4", "n": 10, "skip": [w1["id"]]})
+    assert all(w["id"] not in (w0["id"], w1["id"]) for w in q2["words"])

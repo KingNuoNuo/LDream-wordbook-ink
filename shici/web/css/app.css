@@ -747,3 +747,133 @@ input, textarea, [contenteditable], .keybox, .update-notes, .path,
 [data-palette="vermilion"] .toggle::after { border-radius: 2px; }
 [data-palette="vermilion"] input[type="range"]::-webkit-slider-thumb { border-radius: 3px; }
 [data-palette="vermilion"] .sheet { border-radius: 8px 8px 0 0; }
+
+/* ---------- 闲时看词（#/ambient） ----------
+   纯黑底、暗灰字，换词之间画面完全静止；位置每次稍微挪一点防烧屏 */
+.ambient { position: fixed; inset: 0; z-index: 300; background: #000; color: #9a9792; overflow: hidden; cursor: none;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; animation: amb-in 1.2s ease-out both; }
+.ambient.cursor, .ambient.show-bar { cursor: default; }
+@keyframes amb-in { from { opacity: 0; } }
+.amb-clock { position: absolute; top: calc(22px + env(safe-area-inset-top, 0px)); left: 0; right: 0; text-align: center;
+  font: 300 15px/1 var(--mono); letter-spacing: .2em; color: #4a4845; }
+.amb-card { position: absolute; left: 50%; top: 50%; width: min(86vw, 760px); text-align: center;
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px)));
+  transition: opacity 1.4s ease-in-out; }
+.amb-card.out { opacity: 0; transition-duration: 1s; }
+.amb-term { font: 600 clamp(44px, 11vw, 92px)/1.12 var(--serif); color: #b9b5ae; letter-spacing: .02em; overflow-wrap: anywhere; }
+.amb-term:lang(ja) { font-family: var(--serif-ja, var(--serif)); }
+.amb-reading { margin-top: 10px; font: 400 clamp(16px, 4.2vw, 22px)/1.3 var(--sans); color: #6f6c67; letter-spacing: .12em; }
+.amb-def { margin-top: clamp(16px, 3vh, 26px); font: 400 clamp(15px, 4vw, 19px)/1.6 var(--sans); color: #807c76; }
+.amb-def p { margin: 0; }
+.amb-ex { margin: clamp(22px, 4vh, 36px) auto 0; max-width: 34em; padding-top: 18px; border-top: 1px solid #1c1b1a;
+  font: 400 clamp(13px, 3.4vw, 16px)/1.65 var(--sans); color: #5e5b57; }
+.amb-ex p { margin: 0; }
+.amb-ex .src { color: #6d6a65; margin-bottom: 4px; font-family: var(--serif); }
+.amb-foot { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center;
+  font: 400 11px/1 var(--mono); letter-spacing: .2em; color: #2c2b29; }
+.amb-hint { position: absolute; bottom: calc(46px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center;
+  font-size: 13px; color: #55524e; transition: opacity 1.2s; }
+.amb-hint.gone { opacity: 0; }
+.amb-bar { position: absolute; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 12px);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; width: max-content; max-width: calc(100vw - 32px);
+  opacity: 0; pointer-events: none; transition: opacity .35s, transform .35s var(--ease); }
+.ambient.show-bar .amb-bar { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.ambient.show-bar .amb-hint { opacity: 0; }
+.amb-ctl { display: flex; gap: 6px; }
+.amb-btn { height: 40px; min-width: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #2a2927; background: #0d0d0c;
+  color: #a19d97; font: 500 14px/1 var(--sans); white-space: nowrap; }
+.amb-btn.arrow { font-size: 20px; padding: 0 12px; }
+.amb-btn.exit { color: #c9c5be; border-color: #3a3835; }
+.amb-btn:active { background: #1a1a19; }
+.ambient.paused .amb-foot { color: #4a4845; }
+.ambient.paused .amb-foot::after { content: " · 已暂停"; }
+/* 今日页“连续学习”卡片右上角：进入闲时看词 */
+.slab-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.amb-link { font: 500 12px/1 var(--sans); letter-spacing: .08em; color: var(--on-panel-mute); padding: 6px 0; transition: color .25s; white-space: nowrap; }
+.amb-link .arr { margin-left: 6px; display: inline-block; transition: transform .3s var(--ease); }
+.amb-link:hover { color: var(--on-panel); }
+.amb-link:hover .arr { transform: translateX(3px); }
+.amb-link { margin-left: auto; }
+/* 闲时看词时顶栏和底部标签栏都收起来（页面容器自成一层，单靠 z-index 盖不住它们） */
+.ambient-on .nav, .ambient-on .tabs, .ambient-on .toasts { display: none !important; }
+.ambient-on .view { inset: 0 !important; }
+.ambient.show-bar .amb-foot { opacity: 0; }
+
+/* ---------- 自由拼写：选范围 ---------- */
+.done.pk .display { margin: 18px 0 14px; }
+.pk-form { display: grid; gap: 18px; margin: 30px 0 38px; max-width: 640px; }
+.pk-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 16px; }
+.pk-row.top { align-items: start; }
+.pk-row.top > .label { padding-top: 14px; }
+.pk-row > .seg { justify-self: start; }
+.pk-src { max-width: 360px; padding: 9px 12px; }
+.pk-scopes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pk-scope { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 12px 14px; text-align: left;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 4px; transition: border-color .25s, box-shadow .25s, opacity .25s; }
+.pk-scope b { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.pk-scope .num { font: 500 13px/1 var(--mono); color: var(--mute); }
+.pk-scope:hover:not(:disabled) { border-color: var(--ink-3, var(--mute)); }
+.pk-scope.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pk-scope.on .num { color: var(--accent); }
+.pk-scope:disabled { opacity: .42; cursor: default; }
+.pk-from { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.pk-from > .label { width: 56px; }
+.pk-from b { font: 600 18px/1.3 var(--serif); }
+.pk-from .pk-n { font: 500 13px/1 var(--mono); color: var(--mute); }
+button.mt-tag { cursor: pointer; transition: color .2s, background-color .2s; }
+button.mt-tag:hover { color: var(--ink-2, var(--ink)); background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.mt-ask { display: inline-flex; align-items: baseline; gap: 6px; margin-left: 8px; font: 500 12px/1.4 var(--sans); color: var(--mute); white-space: nowrap; }
+.mt-ask button { padding: 1px 8px 2px; border-radius: 6px; font: 600 11px/1.4 var(--sans); color: var(--mute); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.mt-ask button.yes { color: #fff; background: var(--accent); }
+.ex.ex-gone { overflow: hidden; opacity: 0; margin-top: 0 !important; margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important;
+  transition: height .4s var(--ease), opacity .25s, margin .4s var(--ease), padding .4s var(--ease); }
+
+/* 弹窗里包了一层表单时（添加单词），内容区也要能滚动 */
+.modal > form { display: flex; flex-direction: column; min-height: 0; }
+.modal > form > .modal-body { overflow-y: auto; }
+
+/* ---------- 小对话框：几个选项选一个 ---------- */
+.modal-body.choose { display: grid; gap: 8px; padding-bottom: 26px; overflow-y: auto; }
+.choice { display: grid; gap: 4px; text-align: left; padding: 13px 16px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--card);
+  transition: border-color .2s, background-color .2s; }
+.choice b { font-size: 15px; font-weight: 600; }
+.choice span { font-size: 12.5px; color: var(--mute); line-height: 1.5; }
+.choice:hover { border-color: var(--accent); }
+.choice.danger b { color: var(--danger, #c0392b); }
+.choice.danger:hover { border-color: var(--danger, #c0392b); }
+
+/* 词库左栏「我的词表」标题右边的「＋ 新建」 */
+.lists-h { display: flex; justify-content: space-between; align-items: baseline; }
+.lists-h .new-list { font: 500 12px/1 var(--sans); letter-spacing: .04em; color: var(--mute); padding: 4px 0; }
+.lists-h .new-list:hover { color: var(--accent); }
+.dir-seg { flex-wrap: wrap; }
+
+/* ---------- 快速过词 ---------- */
+.rv-stage.qk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 20px var(--pad) 40px; }
+.qk-card { width: min(640px, 100%); text-align: center; }
+.qk-card .term { margin: 18px 0 8px; }
+.qk-card .reading { justify-content: center; }
+.qk-verdict { min-height: 1.4em; margin-top: 18px; font-size: 13px; color: var(--mute); opacity: 0; transition: opacity .3s; }
+.qk.shown .qk-verdict { opacity: 1; }
+.qk.is-yes .qk-verdict { color: var(--good, #4a6b5d); }
+.qk.is-no .qk-verdict { color: var(--accent); }
+.qk-ans { max-width: 520px; margin: 10px auto 0; text-align: left; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s var(--ease); }
+.qk-ans .rule { margin: 0 auto 14px 0; }
+.qk.shown .qk-ans { opacity: 1; transform: none; }
+.qk-btns, .qk-next { display: flex; gap: 14px; justify-content: center; width: min(520px, 100%); }
+.qk-next { display: none; }
+.qk.shown .qk-btns { display: none; }
+.qk.shown .qk-next { display: flex; }
+.qk-b { flex: 1; display: flex; justify-content: center; align-items: center; gap: 10px; height: 64px; border-radius: 6px; border: 1px solid var(--line-2);
+  background: var(--card); font-size: 17px; transition: border-color .2s, transform .15s; }
+.qk-b:active { transform: scale(.98); }
+.qk-b.no:hover { border-color: var(--accent); }
+.qk-b.yes:hover { border-color: var(--good, #4a6b5d); }
+.qk-b b { font-weight: 600; }
+.qk-next .btn { min-width: 120px; }
+/* 词库左栏按钮：第一排 添加单词 / 导入词表，第二排 听写纸 / 练拼写 / 快速过词 */
+.lib-side .acts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.lib-side .acts .btn { grid-column: span 2; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.lib-side .acts .btn:nth-child(-n+2) { grid-column: span 3; }
+.lib-side .acts .acts-more { display: none; }
+.qk-ans .rule { width: 72px; }
